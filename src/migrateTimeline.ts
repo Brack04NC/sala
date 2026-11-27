@@ -1,5 +1,6 @@
 import type {
   AppState,
+  Booking,
   BookingSnapshot,
   ServiceLayout,
   Table,
@@ -28,6 +29,9 @@ export function migrateServiceTimeline(
   layouts: Record<string, ServiceLayout>,
 ): Record<string, TimedLayout[]> {
   const result: Record<string, TimedLayout[]> = {};
+  const history = [...(state.history ?? [])].sort(
+    (a, b) => a.effectiveAt - b.effectiveAt || a.at - b.at,
+  );
   for (const [date, current] of Object.entries(layouts)) {
     const end = legacyLayoutMinute(date, current),
       frames: TimedLayout[] = [];
@@ -45,21 +49,29 @@ export function migrateServiceTimeline(
           b.tables,
         ) < b.guests,
     );
+    const byMinute = new Map<number, Booking[]>();
     for (const b of unsupported) {
-      const time = bookingMinute(b),
-        at = stamp(date, time);
+      const time = bookingMinute(b);
+      const sameMinute = byMinute.get(time);
+      if (sameMinute) sameMinute.push(b);
+      else byMinute.set(time, [b]);
+    }
+    for (const [time, group] of byMinute) {
+      const at = stamp(date, time);
       const snapshots = new Map<string, BookingSnapshot>();
-      for (const event of [...(state.history ?? [])].sort(
-        (a, b) => a.effectiveAt - b.effectiveAt || a.at - b.at,
-      )) {
+      for (const event of history) {
         if (event.target !== "booking" || event.effectiveAt > at) continue;
         if (event.after?.resources.length)
           snapshots.set(event.entityId, event.after);
       }
-      const evidence = snapshots.get(b.id);
       if (
-        !evidence ||
-        !b.tables.every((id) => evidence.resources.some((r) => r.id === id))
+        group.some((b) => {
+          const evidence = snapshots.get(b.id);
+          return (
+            !evidence ||
+            b.tables.some((id) => !evidence.resources.some((r) => r.id === id))
+          );
+        })
       )
         continue;
       const poses = new Map(
@@ -68,9 +80,7 @@ export function migrateServiceTimeline(
           p,
         ]),
       );
-      for (const event of [...(state.history ?? [])].sort(
-        (a, b) => a.effectiveAt - b.effectiveAt || a.at - b.at,
-      )) {
+      for (const event of history) {
         if (
           event.target === "table" &&
           event.tableAfter &&
@@ -141,7 +151,9 @@ export function migrateServiceTimeline(
     }
     result[date] = frames.length
       ? [
-          { ...structuredClone(state.defaultLayout ?? current), from: 0 },
+          ...(frames.some((frame) => frame.from === 0)
+            ? []
+            : [{ ...structuredClone(state.defaultLayout ?? current), from: 0 }]),
           ...frames,
           { ...structuredClone(current), from: end },
         ].sort((a, b) => a.from - b.from)

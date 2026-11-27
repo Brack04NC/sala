@@ -56,15 +56,18 @@ export function stamp(
     (typeof value === "string" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value))
   )
     throw Error("Data o ora non valida.");
-  const civil = serviceDateTime(date, minute),
-    key = `${civil.date}T${civil.time}/${disambiguation}`;
+  if (addCivilDays(date, 0) !== date) throw Error("Data non valida.");
+  const civil =
+    minute >= 0 && minute < 1440
+      ? { date, time: clock(minute) }
+      : serviceDateTime(date, minute);
+  const key = `${civil.date}T${civil.time}/${disambiguation}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   const [y, mo, d] = civil.date.split("-").map(Number),
     hh = Math.floor((((minute % 1440) + 1440) % 1440) / 60);
   const mm = ((minute % 60) + 60) % 60,
     target = Date.UTC(y, mo - 1, d, hh, mm);
-  if (addCivilDays(date, 0) !== date) throw Error("Data non valida.");
   const offsets = new Set<number>();
   for (let hours = -36; hours <= 36; hours += 6) {
     const at = target + hours * 3600000,

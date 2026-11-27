@@ -143,24 +143,32 @@ export class ArchiveRepository {
       this.fence();
       validateArchive(state);
       const raw = JSON.stringify(state);
-      this.assert();
-      if (
-        this.migrationOriginal !== undefined &&
-        this.storage.getItem(`${this.key}:before-v15`) === null
-      ) {
-        this.assert();
-        this.storage.setItem(`${this.key}:before-v15`, this.migrationOriginal);
-      }
-      this.assert();
-      this.storage.setItem(this.key, raw);
-      this.migrationOriginal = undefined;
-      this.expectedRaw = raw;
-      this.error = "";
+      this.preserveMigrationOriginal();
+      this.writeArchive(raw);
       return true;
     } catch (error) {
       this.error = (error as Error).message;
       return false;
     }
+  }
+  private preserveMigrationOriginal() {
+    this.assert();
+    const key = `${this.key}:before-v15`;
+    if (
+      this.migrationOriginal !== undefined &&
+      this.storage.getItem(key) === null
+    ) {
+      this.assert();
+      this.storage.setItem(key, this.migrationOriginal);
+    }
+  }
+  private writeArchive(raw: string) {
+    this.assert();
+    this.storage.setItem(this.key, raw);
+    this.migrationOriginal = undefined;
+    this.expectedRaw = raw;
+    this.writable = true;
+    this.error = "";
   }
   readView(): { date: string; time: number } | null {
     try {
@@ -214,16 +222,32 @@ export class ArchiveRepository {
   private replace(state: AppState) {
     validateArchive(state);
     const old = this.fence();
-    // Stop if the recovery copy cannot be made. The original must remain recoverable.
+    const raw = JSON.stringify(state);
+    const recoveryKey = `${this.key}:recovery`;
+    this.preserveMigrationOriginal();
+    const previousRecovery = old === null ? null : this.recoveryRaw();
     if (old !== null) {
       this.assert();
-      this.storage.setItem(`${this.key}:recovery`, old);
+      this.storage.setItem(recoveryKey, old);
     }
-    const wasWritable = this.writable;
-    this.writable = true;
-    if (!this.save(state)) {
-      this.writable = wasWritable;
-      throw Error(this.error);
+    try {
+      this.fence();
+      this.writeArchive(raw);
+    } catch (error) {
+      this.error = (error as Error).message;
+      // A failed setItem leaves the main archive intact. Restore the prior
+      // recovery slot before reporting the failed replacement.
+      if (old !== null) {
+        try {
+          this.assert();
+          if (previousRecovery === null) this.storage.removeItem(recoveryKey);
+          else this.storage.setItem(recoveryKey, previousRecovery);
+        } catch (rollbackError) {
+          this.error += ` Impossibile ripristinare la copia di recupero precedente: ${(rollbackError as Error).message}`;
+          throw Error(this.error, { cause: error });
+        }
+      }
+      throw error;
     }
     return state;
   }
