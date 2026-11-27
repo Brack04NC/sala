@@ -22,7 +22,7 @@ export function usePlanner(revision: number, date: string, time: number) {
     return cancel;
   }, [revision, date, time, cancel]);
   const run = useCallback(
-    (
+    async (
       state: AppState,
       targetDate: string,
       targetTime: number,
@@ -38,11 +38,19 @@ export function usePlanner(revision: number, date: string, time: number) {
       return new Promise((resolve, reject) => {
         const task = { worker, finish: resolve };
         active.current = task;
-        worker.onmessage = (event) => {
-          if (active.current !== task) return;
+        const finish = () => {
+          if (active.current !== task) return false;
           worker.terminate();
           active.current = null;
           setBusy(false);
+          return true;
+        };
+        const fail = () => {
+          if (finish())
+            reject(Error("Calcolo interrotto. I dati sono conservati; riprova."));
+        };
+        worker.onmessage = (event) => {
+          if (!finish()) return;
           const c = current.current;
           if (
             !session.active ||
@@ -57,17 +65,18 @@ export function usePlanner(revision: number, date: string, time: number) {
           if (event.data.error) reject(Error(event.data.error));
           else resolve(event.data.proposal);
         };
-        worker.onerror = () => {
-          if (active.current !== task) return;
-          cancel();
-          reject(Error("Calcolo interrotto. I dati sono conservati; riprova."));
-        };
-        worker.postMessage({
-          id: generation,
-          state,
-          date: targetDate,
-          time: targetTime,
-        });
+        worker.onerror = fail;
+        worker.onmessageerror = fail;
+        try {
+          worker.postMessage({
+            id: generation,
+            state,
+            date: targetDate,
+            time: targetTime,
+          });
+        } catch {
+          fail();
+        }
       });
     },
     [cancel],

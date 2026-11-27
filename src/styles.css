@@ -7,7 +7,7 @@
   font-size: 14px;
   --green: #225e4f;
   --dark: #173c32;
-  --muted: #879086;
+  --muted: #52624f;
   --line: #e6e9e1;
   --cream: #f7f8f4;
   --lime: #ddebba;
@@ -964,7 +964,7 @@ h1 {
 .time-title strong span {
   font-weight: 400;
   font-size: 8px;
-  color: #a4b393;
+  color: var(--muted);
   padding: 3px 6px;
   background: #f6f8f0;
   border: 1px solid #edf0e5;
@@ -2844,7 +2844,7 @@ h1 {
 }
 .plan-subhead .text-button {
   font-size: 9px;
-  color: #839a6c;
+  color: var(--muted);
 }
 .time-title > span {
   font-size: 11px;
@@ -2910,7 +2910,7 @@ h1 {
 }
 .settings-card > p {
   font-size: 12px;
-  color: #81976d;
+  color: var(--muted);
 }
 .settings-facts > div {
   font-size: 11px;
