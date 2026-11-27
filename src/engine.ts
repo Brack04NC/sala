@@ -733,7 +733,11 @@ export function applyProposal(
   if (error) throw Error(error);
   return {
     ...next,
-    serviceTimeline: saveTimedLayout(next, captureLayout(next)),
+    serviceTimeline: saveTimedLayout(
+      next,
+      captureLayout(next),
+      captureLayout(state),
+    ),
   };
 }
 export function saveBooking(

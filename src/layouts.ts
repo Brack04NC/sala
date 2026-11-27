@@ -14,7 +14,7 @@ import {
 import { validLayout } from "./geometry";
 import { planRoomTables } from "./planner";
 import { roomOf } from "./room";
-import { layoutAt, saveTimedLayout } from "./timeline";
+import { layoutAt, sameServiceLayout, saveTimedLayout } from "./timeline";
 import { legacyLayoutMinute, migrateServiceTimeline } from "./migrateTimeline";
 import { civilParts } from "./time";
 import { restaurantConfig } from "./restaurant.config";
@@ -32,7 +32,10 @@ export const captureLayout = (s: AppState): ServiceLayout => ({
   assemblies: structuredClone(s.assemblies),
   ...(s.layoutFrom === undefined ? {} : { layoutFrom: s.layoutFrom }),
 });
-export function tablesForLayout(s: AppState, layout: ServiceLayout): Table[] {
+export function tablesForLayout(
+  s: Pick<AppState, "tables">,
+  layout: ServiceLayout,
+): Table[] {
   return s.tables.map((t) => {
     const p = layout.positions.find((p) => p.id === t.id);
     if (!p) return { ...t };
@@ -53,16 +56,57 @@ const existingGroups = (s: AppState, groups: Assembly[]) =>
   groups.filter((g) =>
     g.tableIds.every((id) => s.tables.some((t) => t.id === id)),
   );
-export function rememberServiceLayout(s: AppState): AppState {
+export function rememberServiceLayout(
+  s: AppState,
+  baseline?: ServiceLayout,
+): AppState {
+  return saveServiceLayout(s, captureLayout(s), baseline);
+}
+function saveServiceLayout(
+  s: AppState,
+  layout: ServiceLayout,
+  baseline?: ServiceLayout,
+): AppState {
   if (!s.layoutDate) return s;
-  const layout = captureLayout(s);
   return {
     ...s,
     serviceLayouts: { ...s.serviceLayouts, [s.layoutDate]: layout },
     serviceTimeline:
       s.serviceTimeline && s.layoutTime === undefined
         ? { ...s.serviceTimeline, [s.layoutDate]: [{ ...layout, from: 0 }] }
-        : saveTimedLayout(s, layout),
+        : saveTimedLayout(s, layout, baseline),
+  };
+}
+
+/** Apply a release's actual movements to the physical snapshot for that turn. */
+function releaseSnapshot(
+  stored: ServiceLayout & { inventory: Table[] },
+  before: ServiceLayout,
+  after: ServiceLayout,
+): ServiceLayout & { inventory: Table[] } {
+  const oldPositions = new Map(before.positions.map((p) => [p.id, p]));
+  const moved = new Map(
+    after.positions
+      .filter((p) => {
+        const old = oldPositions.get(p.id);
+        return old && (p.x !== old.x || p.y !== old.y || p.rotation !== old.rotation);
+      })
+      .map((p) => [p.id, p]),
+  );
+  const retained = new Set(after.assemblies.map((g) => g.id));
+  const released = new Set(
+    before.assemblies.filter((g) => !retained.has(g.id)).map((g) => g.id),
+  );
+  return {
+    room: stored.room,
+    manualMoveIds: stored.manualMoveIds,
+    layoutFrom: stored.layoutFrom,
+    positions: stored.positions.map((p) => moved.get(p.id) ?? p),
+    inventory: tablesForLayout({ tables: stored.inventory }, {
+      ...after,
+      positions: [...moved.values()],
+    }),
+    assemblies: stored.assemblies.filter((g) => !released.has(g.id)),
   };
 }
 /** Migrate the saved room without replacing custom furniture with demo coordinates. */
@@ -184,19 +228,37 @@ function restore(
   };
   const valid = (c: AppState) =>
     !geometryError(c) && !validateBookings(c, stamp(date, time));
-  if (valid(candidate)) return rememberServiceLayout(candidate);
+  const baseline = captureLayout(s);
+  const stored = layoutAt(s, date, time);
+  const save = (next: AppState) => {
+    if (!valid(next)) return null;
+    const live = captureLayout(next);
+    if (sameServiceLayout(baseline, live)) return next;
+    if (!stored?.inventory || !stored.room)
+      return saveServiceLayout(next, live, baseline);
+    const snapshot = releaseSnapshot(
+      { ...stored, inventory: stored.inventory, room: stored.room },
+      baseline,
+      live,
+    );
+    if (validLayout(snapshot.inventory, snapshot.assemblies, s.settings.clearance, stored.room))
+      return null;
+    return saveServiceLayout(next, snapshot, stored);
+  };
+  const preferredResult = save(candidate);
+  if (preferredResult) return preferredResult;
   // First preserve confirmed resources in place. If necessary they may move as
   // rigid units, while their identities and assignments remain unchanged.
   for (const protectedIds of [new Set([...hard, ...soft]), hard]) {
     const packed = planRoomTables(candidate, protectedIds);
-    if (packed && valid({ ...candidate, tables: packed }))
-      return rememberServiceLayout({ ...candidate, tables: packed });
+    const result = packed && save({ ...candidate, tables: packed });
+    if (result) return result;
   }
-  return rememberServiceLayout({
+  return {
     ...s,
     layoutNotice:
       "Ripristino parziale: non è stata trovata una disposizione valida con gli ingombri e i blocchi attuali. È conservato l’ultimo allestimento sicuro. Libera spazio o sblocca i tavoli e riprova.",
-  });
+  };
 }
 export function restoreDefaultPositions(
   state: AppState,
@@ -214,17 +276,33 @@ export function selectServiceDate(
   date: string,
   time: number,
 ): AppState {
-  let s = rememberServiceLayout(initializeLayouts(state, date));
+  let s = initializeLayouts(state, date);
   if (s.layoutDate === date && s.layoutTime === time) return s;
   const old = s,
     stored = layoutAt(s, date, time);
-  // Browsing a previously saved turn restores its geometry exactly. Locks do
-  // not retroactively replace a different earlier turn with the latest layout.
-  const savedTurn =
+  const sameTurn =
     s.layoutDate === date &&
     s.layoutTime !== undefined &&
-    stored &&
-    stored !== layoutAt(s, date, s.layoutTime);
+    stored === layoutAt(s, date, s.layoutTime);
+  if (sameTurn) {
+    const next = {
+      ...s,
+      layoutTime: time,
+      layoutNotice: undefined,
+      layoutManualMoveIds:
+        stored && "from" in stored && stored.from === time
+          ? stored.manualMoveIds
+          : undefined,
+      revision: state.revision + 1,
+    };
+    const error =
+      geometryError(next) || validateBookings(next, stamp(date, time));
+    if (error) throw Error(error);
+    return next;
+  }
+  // Browsing a previously saved turn restores its geometry exactly. Locks do
+  // not retroactively replace a different earlier turn with the latest layout.
+  const savedTurn = s.layoutDate === date && s.layoutTime !== undefined && stored;
   const hard = savedTurn ? new Set<string>() : fixedIds(s, date, time);
   const layout = stored ?? s.defaultLayout!;
   s = {
@@ -280,15 +358,7 @@ export function selectServiceDate(
   }
   const error = validateBookings(s, stamp(date, time));
   if (error) throw Error(error);
-  if (!s.serviceTimeline?.[date])
-    s = {
-      ...s,
-      serviceTimeline: {
-        ...s.serviceTimeline,
-        [date]: [{ ...captureLayout(s), from: 0 }],
-      },
-    };
-  return rememberServiceLayout({ ...s, revision: state.revision + 1 });
+  return { ...s, revision: state.revision + 1 };
 }
 /** Clean every planned frame that depended on a released reservation, not just the visible turn. */
 export function restoreReleasedLayouts(
@@ -300,7 +370,7 @@ export function restoreReleasedLayouts(
   const service = bookingServiceDate(booking);
   if (["completed", "seated"].includes(booking.status))
     return selectServiceDate(state, date, time);
-  let next = rememberServiceLayout(state);
+  let next = state;
   const frames = structuredClone(next.serviceTimeline?.[service] ?? []);
   const from = importBookingMinute(booking),
     end = interval(booking)[1];

@@ -17,18 +17,29 @@ const shape = (layout: ServiceLayout) =>
   JSON.stringify({
     positions: layout.positions,
     assemblies: layout.assemblies,
+    inventory: layout.inventory,
+    room: layout.room,
+    manualMoveIds: [...(layout.manualMoveIds ?? [])].sort(),
   });
+export const sameServiceLayout = (a: ServiceLayout, b: ServiceLayout) =>
+  shape(a) === shape(b);
+
 export function saveTimedLayout(
   s: AppState,
   layout: ServiceLayout,
+  baseline = layout,
 ): Record<string, TimedLayout[]> | undefined {
   if (!s.serviceTimeline || !s.layoutDate || s.layoutTime === undefined)
     return s.serviceTimeline;
-  const frames = s.serviceTimeline[s.layoutDate] ?? [
-    { ...structuredClone(layout), from: 0 },
-  ];
+  const saved = s.serviceTimeline[s.layoutDate];
+  const frames = saved?.length
+    ? saved
+    : [{ ...structuredClone(baseline), from: 0 }];
   const current = [...frames].reverse().find((f) => f.from <= s.layoutTime!);
-  if (current && shape(current) === shape(layout)) return s.serviceTimeline;
+  if (current && sameServiceLayout(current, layout))
+    return frames === saved
+      ? s.serviceTimeline
+      : { ...s.serviceTimeline, [s.layoutDate]: frames };
   const next = [
     ...frames.filter((f) => f.from !== s.layoutTime),
     { ...structuredClone(layout), from: s.layoutTime },
@@ -36,7 +47,7 @@ export function saveTimedLayout(
   return {
     ...s.serviceTimeline,
     [s.layoutDate]: next.filter(
-      (f, i) => !i || shape(f) !== shape(next[i - 1]),
+      (f, i) => !i || !sameServiceLayout(f, next[i - 1]),
     ),
   };
 }

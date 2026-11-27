@@ -8,10 +8,12 @@ export function LayoutArchive({ state }: { state: AppState }) {
   const dates = Object.keys(state.serviceTimeline ?? {})
     .sort()
     .reverse();
-  const [date, setDate] = useState(dates[0] ?? ""),
-    [index, setIndex] = useState(0);
+  const [selectedDate, setDate] = useState(""),
+    [selectedIndex, setIndex] = useState(0);
+  const date = dates.includes(selectedDate) ? selectedDate : dates[0] ?? "";
   const frames = state.serviceTimeline?.[date] ?? [],
-    frame = frames[index] ?? frames[0],
+    index = date === selectedDate && frames[selectedIndex] ? selectedIndex : 0,
+    frame = frames[index],
     room = frame?.room ?? roomOf(state);
   return (
     <details className="layout-archive">
@@ -42,7 +44,10 @@ export function LayoutArchive({ state }: { state: AppState }) {
           <select
             aria-label="Fascia istantanea allestimento"
             value={index}
-            onChange={(e) => setIndex(Number(e.target.value))}
+            onChange={(e) => {
+              setDate(date);
+              setIndex(Number(e.target.value));
+            }}
           >
             {frames.map((f, i) => (
               <option key={f.from} value={i}>

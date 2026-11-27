@@ -14,8 +14,13 @@ import {
   effectiveTableIds,
   stamp,
 } from "./engine";
-import { rememberServiceLayout, tablesForLayout } from "./layouts";
-import { layoutAt } from "./timeline";
+import {
+  captureLayout,
+  rememberServiceLayout,
+  selectServiceDate,
+  tablesForLayout,
+} from "./layouts";
+import { layoutAt, sameServiceLayout } from "./timeline";
 import { restaurantConfig } from "./restaurant.config";
 
 export const defaultTeam = (): Team => ({
@@ -74,7 +79,10 @@ export function bookingSnapshot(s: AppState, b: Booking): BookingSnapshot {
       ].find((r) => r.id === id);
       if (old) return [structuredClone(old)];
     }
-    return [];
+    const historical = layoutAt(s, bookingServiceDate(b), bookingMinute(b))
+      ?.inventory?.find((t) => t.id === id);
+    const retired = historical ?? s.retiredTables?.find((t) => t.id === id);
+    return retired ? [resourceSnapshot({ ...s, tables: [retired] }, id)] : [];
   });
   return { booking: structuredClone(b), resources };
 }
@@ -118,7 +126,7 @@ export function initializeOperations(
   return { ...s, historyVersion: 1, history };
 }
 const equal = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
+  a === b || JSON.stringify(a) === JSON.stringify(b);
 /** Append immutable snapshots only for applied changes; previews never call this function. */
 export function recordTransition(
   previous: AppState,
@@ -128,6 +136,19 @@ export function recordTransition(
 ): AppState {
   const before = initializeOperations(previous, at);
   const after = initializeOperations(next, at);
+  let beforeInView = before;
+  if (
+    after.layoutDate &&
+    after.layoutTime !== undefined &&
+    (before.layoutDate !== after.layoutDate ||
+      before.layoutTime !== after.layoutTime)
+  ) {
+    try {
+      beforeInView = selectServiceDate(before, after.layoutDate, after.layoutTime);
+    } catch {
+      // An operation can release an active constraint that prevented opening this turn.
+    }
+  }
   const history = [...before.history!];
   const append = (event: Omit<HistoryEntry, "id" | "at" | "effectiveAt">) =>
     history.push({
@@ -196,8 +217,8 @@ export function recordTransition(
     });
   }
   for (const table of after.tables) {
-    const old = before.tables.find((t) => t.id === table.id);
-    const a = old ? resourceSnapshot(before, table.id) : undefined,
+    const old = beforeInView.tables.find((t) => t.id === table.id);
+    const a = old ? resourceSnapshot(beforeInView, table.id) : undefined,
       b = resourceSnapshot(after, table.id);
     if (!equal(a, b))
       append({
@@ -208,19 +229,41 @@ export function recordTransition(
         tableAfter: b,
       });
   }
-  for (const table of before.tables)
+  for (const table of beforeInView.tables)
     if (!after.tables.some((t) => t.id === table.id))
       append({
         target: "table",
         entityId: table.id,
         action: "deleted",
-        tableBefore: resourceSnapshot(before, table.id),
+        tableBefore: resourceSnapshot(beforeInView, table.id),
       });
-  return rememberServiceLayout({
+  const recorded = {
     ...after,
     history,
     revision: Math.max(next.revision, previous.revision + 1),
-  });
+  };
+  if (!recorded.layoutDate) return recorded;
+  // Release operations and undo provide an already prepared timeline.
+  if (
+    !equal(before.serviceTimeline, recorded.serviceTimeline) ||
+    !equal(before.serviceLayouts, recorded.serviceLayouts)
+  )
+    return recorded;
+  const baseline = captureLayout(beforeInView);
+  if (!recorded.serviceTimeline?.[recorded.layoutDate]?.length) {
+    return rememberServiceLayout(
+      recorded,
+      beforeInView.layoutDate === recorded.layoutDate ? baseline : undefined,
+    );
+  }
+  if (
+    beforeInView.layoutDate !== recorded.layoutDate ||
+    beforeInView.layoutTime !== recorded.layoutTime
+  )
+    return recorded;
+  return sameServiceLayout(baseline, captureLayout(recorded))
+    ? recorded
+    : rememberServiceLayout(recorded, baseline);
 }
 export interface ArchiveRow extends BookingSnapshot {
   deleted: boolean;

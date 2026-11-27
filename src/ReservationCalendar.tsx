@@ -8,7 +8,7 @@ import {
   Search,
   Users,
 } from "lucide-react";
-import type { AppState, Booking } from "./types";
+import type { AppState, Booking, ResourceSnapshot } from "./types";
 import { STATUS } from "./types";
 import { effectiveTableIds, localDate, stamp } from "./engine";
 import {
@@ -81,17 +81,6 @@ export function ReservationCalendar({
       }),
     [state, archive, query, status, zone, waiter],
   );
-  const tables = state.tables.filter((t) => {
-    const matches = (r: { zoneId?: string; waiterId?: string }) =>
-      (zone === "all" || (r.zoneId ?? "none") === zone) &&
-      (waiter === "all" || (r.waiterId ?? "none") === waiter);
-    return (
-      matches(resourceSnapshot(state, t.id)) ||
-      filtered.some((b) =>
-        archive.get(b.id)?.resources.some((r) => r.id === t.id && matches(r)),
-      )
-    );
-  });
   const weekLayouts = weekDates(date).map((d) =>
     arrangeLanes(calendarEvents(filtered, d, start, end)),
   );
@@ -107,6 +96,19 @@ export function ReservationCalendar({
   }, [mode, date, range, weekColumns]);
   const dayEvents = calendarEvents(filtered, date, start, end),
     days = mode === "week" ? weekDates(date) : monthDates(date);
+  const matchesResource = (r: ResourceSnapshot) =>
+    (zone === "all" || (r.zoneId ?? "none") === zone) &&
+    (waiter === "all" || (r.waiterId ?? "none") === waiter);
+  const dayResources = new Map<string, ResourceSnapshot>();
+  for (const { booking } of dayEvents)
+    for (const r of archive.get(booking.id)?.resources ?? [])
+      if (matchesResource(r) && !dayResources.has(r.id))
+        dayResources.set(r.id, r);
+  const liveIds = new Set(state.tables.map((t) => t.id));
+  const tables = state.tables
+    .map((t) => resourceSnapshot(state, t.id))
+    .filter((r) => matchesResource(r) || dayResources.has(r.id));
+  const retired = [...dayResources.values()].filter((r) => !liveIds.has(r.id));
   const hours = Array.from(
     { length: Math.ceil((end - start) / 60) + 1 },
     (_, i) => start + i * 60,
@@ -386,22 +388,24 @@ export function ReservationCalendar({
                 ))}
               </div>
             </div>
-            {[...tables.map((t) => t.id), "unassigned"].map((id) => {
+            {[...tables, ...retired, null].map((r) => {
+              const id = r?.id ?? "unassigned",
+                retiredTable = r !== null && !liveIds.has(id);
               const assigned =
-                id === "unassigned"
-                  ? dayEvents.filter((e) => !idsFor(e.booking).length)
-                  : dayEvents.filter((e) => idsFor(e.booking).includes(id));
+                r
+                  ? dayEvents.filter((e) => idsFor(e.booking).includes(id))
+                  : dayEvents.filter((e) => !idsFor(e.booking).length);
               const lane = arrangeLanes(assigned),
-                r = id === "unassigned" ? null : resourceSnapshot(state, id),
                 z = state.team?.zones.find((z) => z.id === r?.zoneId);
               return (
                 <div
                   key={id}
-                  className={`day-row ${id === "unassigned" ? "unassigned-row" : ""}`}
+                  className={`day-row ${r ? "" : "unassigned-row"}`}
                   style={{ height: Math.max(78, lane.lanes * 58 + 20) }}
                 >
                   <div className="table-label">
-                    <strong>{id === "unassigned" ? "Da assegnare" : id}</strong>
+                    <strong>{r ? id : "Da assegnare"}</strong>
+                    {retiredTable && <small>Tavolo ritirato</small>}
                     <small>
                       {r
                         ? `${r.seats} posti${state.team?.useZones ? " · " + r.zoneName : ""}`
@@ -423,24 +427,26 @@ export function ReservationCalendar({
                       backgroundSize: `${100 / (hours.length - 1)}% 100%`,
                     }}
                   >
-                    <div className="time-slot-buttons">
-                      {Array.from({ length: (end - start) / 30 }, (_, i) => (
-                        <button
-                          key={i}
-                          aria-label={`Prenota ${id === "unassigned" ? "senza tavolo" : id} alle ${timeLabel(start + i * 30)}`}
-                          onClick={() =>
-                            onNew(
-                              addDays(
-                                date,
-                                Math.floor((start + i * 30) / 1440),
-                              ),
-                              timeLabel((start + i * 30) % 1440).slice(0, 5),
-                              id === "unassigned" ? undefined : id,
-                            )
-                          }
-                        />
-                      ))}
-                    </div>
+                    {!retiredTable && (
+                      <div className="time-slot-buttons">
+                        {Array.from({ length: (end - start) / 30 }, (_, i) => (
+                          <button
+                            key={i}
+                            aria-label={`Prenota ${r ? id : "senza tavolo"} alle ${timeLabel(start + i * 30)}`}
+                            onClick={() =>
+                              onNew(
+                                addDays(
+                                  date,
+                                  Math.floor((start + i * 30) / 1440),
+                                ),
+                                timeLabel((start + i * 30) % 1440).slice(0, 5),
+                                r?.id,
+                              )
+                            }
+                          />
+                        ))}
+                      </div>
+                    )}
                     {lane.events.map((e) => card(e))}
                   </div>
                 </div>
