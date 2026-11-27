@@ -153,7 +153,10 @@ La planimetria salvata viene usata immediatamente nella sala operativa e resta n
 ```sh
 npm test
 npm run build
+npm run test:browser
 ```
+
+La suite browser avvia una preview della build e usa un profilo Chromium isolato per ogni scenario. Su Linux rileva `/usr/bin/chromium`. Per usare un’altra installazione, imposta `CHROMIUM_PATH` sul percorso dell’eseguibile. Il [collaudo successivo alla v15](VERIFICHE-post-v15.md) collega i difetti dell’audit alle rispettive prove.
 
 La suite della v14 comprendeva 171 test: 14 della v14, 18 della v13, 30 della v12, 27 della v11 e gli 82 della v10. La base v10 include 13 test nuovi rispetto ai 69 precedenti (56 della v8 e 13 aggiunti nella v9). I test precedenti coprono regole operative originali, prenotazione da 8 nel servizio demo, aggiunta di 8 persone dopo un gruppo già assemblato, modifica delle vecchie composizioni da 6, gruppi da 8/10/12/16, ricalcolo degli ingombri per un banchetto da 24 con riposizionamento di altri tavoli, prenotazioni future conservate, prenotazione dell'intera composizione, tavoli occupati e bloccati, richieste impossibili conservate e tempo di ricerca limitato. I test della modalità libera coprono traslazione e rotazione rigida di una composizione da nove persone, posizionamento al centimetro o su griglia senza rompere le giunzioni, collisioni con tavoli/colonne/bancone/passaggi/pareti, ingombri delle sedute, blocco dell’intero gruppo quando un membro è occupato o bloccato, e applicazione di un’anteprima modificata manualmente.
 

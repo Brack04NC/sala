@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { restaurantConfig } from "../../src/restaurant.config.ts";
 import { useBrowser } from "./fixture.mjs";
 
 const openPage = useBrowser();
@@ -21,10 +22,12 @@ test("a worker failure is reported and the operator can retry the proposal", asy
     },
   });
   const optimize = page.getByRole("button", { name: "Ottimizza sala" });
-  const before = await page.evaluate(() => localStorage.getItem("sala-osteria-demo-v1"));
+  const archive = () => page.evaluate((key) => localStorage.getItem(key), restaurantConfig.storageKey);
+  const before = await archive();
+  assert.ok(before);
   await optimize.click();
   await page.getByText("Calcolo interrotto.", { exact: false }).waitFor();
-  assert.equal(await page.evaluate(() => localStorage.getItem("sala-osteria-demo-v1")), before);
+  assert.equal(await archive(), before);
   await optimize.click();
   await page.locator(".proposal-panel").waitFor();
 });
