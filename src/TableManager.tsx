@@ -6,9 +6,10 @@ import { ZONES } from "./types";
 import {
   addInventoryTable,
   applyInventoryDraft,
+  inventoryFootprint,
+  inventorySpecification,
   nextTableId,
   removeInventoryTable,
-  tableDimensions,
   updateInventoryTable,
 } from "./inventory";
 import { roomOf, metres } from "./room";
@@ -16,28 +17,23 @@ import { RoomFeature, RoomSurface } from "./RoomDrawing";
 import { stripeColors } from "./bookingActions";
 
 type Fields = { seats: string; width: string; height: string; zone: Zone };
-const fieldsFor = (t?: Table): Fields => ({
-  seats: t
-    ? t.specification
-      ? (t.specification.seats?.toString() ?? "")
-      : String(t.seats)
-    : "",
-  width: t
-    ? t.specification
-      ? t.specification.width !== undefined
-        ? String(t.specification.width / 100)
-        : ""
-      : String(t.w / 100)
-    : "",
-  height: t
-    ? t.specification
-      ? t.specification.height !== undefined
-        ? String(t.specification.height / 100)
-        : ""
-      : String(t.h / 100)
-    : "",
-  zone: t?.zone ?? "any",
-});
+function fieldsFor(table?: Table): Fields {
+  const { seats, width, height } = table ? inventorySpecification(table) : {};
+  return {
+    seats: seats?.toString() ?? "",
+    width: width === undefined ? "" : String(width / 100),
+    height: height === undefined ? "" : String(height / 100),
+    zone: table?.zone ?? "any",
+  };
+}
+
+function specificationFromFields({ seats, width, height }: Fields) {
+  return {
+    ...(seats.trim() ? { seats: Number(seats) } : {}),
+    ...(width.trim() ? { width: Number(width) * 100 } : {}),
+    ...(height.trim() ? { height: Number(height) * 100 } : {}),
+  };
+}
 export function TableManager({
   state,
   date,
@@ -47,7 +43,7 @@ export function TableManager({
   state: AppState;
   date: string;
   time: number;
-  onSave: (s: AppState) => void;
+  onSave: (s: AppState) => AppState;
 }) {
   const [draft, setDraft] = useState(() => structuredClone(state)),
     [selected, setSelected] = useState(state.tables[0]?.id ?? "new");
@@ -82,13 +78,7 @@ export function TableManager({
     e.preventDefault();
     setError("");
     try {
-      const number = (v: string, multiplier = 1) =>
-        v.trim() === "" ? undefined : Number(v) * multiplier;
-      const spec = {
-        ...(fields.seats.trim() ? { seats: number(fields.seats) } : {}),
-        ...(fields.width.trim() ? { width: number(fields.width, 100) } : {}),
-        ...(fields.height.trim() ? { height: number(fields.height, 100) } : {}),
-      };
+      const spec = specificationFromFields(fields);
       const next =
         selected === "new"
           ? addInventoryTable(draft, spec, fields.zone, date, time)
@@ -133,11 +123,7 @@ export function TableManager({
     colors = stripeColors(state);
   let size: { seats: number; w: number; h: number } | null = null;
   try {
-    size = tableDimensions({
-      seats: fields.seats ? Number(fields.seats) : undefined,
-      width: fields.width ? Number(fields.width) * 100 : undefined,
-      height: fields.height ? Number(fields.height) * 100 : undefined,
-    });
+    size = inventoryFootprint(specificationFromFields(fields), table);
   } catch {}
   const removed = state.tables.filter(
       (t) => !draft.tables.some((d) => d.id === t.id),
@@ -428,9 +414,9 @@ export function TableManager({
                 date,
                 time,
               );
-              base.current = next.revision;
-              setDraft(next);
-              onSave(next);
+              const saved = onSave(next);
+              base.current = saved.revision;
+              setDraft(saved);
               setMessage("Inventario tavoli salvato.");
             } catch (e) {
               setError((e as Error).message);

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Check,
@@ -11,6 +11,7 @@ import {
 import type { AppState, Booking, Status, Zone } from "./types";
 import { STATUS, ZONES } from "./types";
 import { bookingDetailsLocked } from "./bookingActions";
+import { bookingContext } from "./bookingWorkflow";
 import { bookingServiceDate, options, resourceFree, stamp } from "./engine";
 import { civilParts } from "./time";
 import { Modal, confirmDiscard, useUnsavedChanges } from "./Modal";
@@ -34,41 +35,64 @@ export function BookingForm({
   const [b, setB] = useState({ ...booking }),
     [error, setError] = useState("");
   const bookingDirty = JSON.stringify(b) !== JSON.stringify(booking);
-  const initialMoment = civilParts(viewTime),
-    sameDay = bookingServiceDate(booking) === bookingServiceDate(initialMoment);
+  const locked = !isNew && bookingDetailsLocked(booking);
+  const { date, time } = b;
+  const context = useMemo(() => {
+    if (!date || !time) return { error: "" };
+    try {
+      return {
+        state: locked ? state : bookingContext(state, { date, time }),
+        start: stamp(date, time),
+        error: "",
+      };
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
+  }, [date, time, locked, state]);
   const recordedMoment =
-    booking.status === "completed"
+    b.status === "completed"
       ? booking.endedAt
-      : booking.status === "seated"
+      : b.status === "seated"
         ? booking.seatedAt
         : undefined;
-  const actual =
-    recordedMoment === undefined ? null : civilParts(recordedMoment);
-  const [eventDate, setEventDate] = useState(
-      actual?.date ?? (sameDay ? initialMoment.date : booking.date),
-    ),
-    [eventTime, setEventTime] = useState(
-      actual?.time ?? (sameDay ? initialMoment.time : booking.time),
-    );
+  const start = context.start ?? viewTime;
+  const earliest =
+    b.status === "completed" ? Math.max(start, booking.seatedAt ?? start) : start;
+  const viewMoment = civilParts(viewTime);
+  const sameService =
+    bookingServiceDate(civilParts(start)) === bookingServiceDate(viewMoment);
+  const suggestedMoment = civilParts(
+    recordedMoment ?? (sameService ? Math.max(earliest, viewTime) : earliest),
+  );
+  const [momentInput, setMomentInput] = useState<{
+    date: string;
+    time: string;
+  } | null>(null);
+  const moment = momentInput ?? suggestedMoment;
+  const recordsMoment = b.status === "seated" || b.status === "completed";
+  const momentChanged =
+    moment.date !== suggestedMoment.date || moment.time !== suggestedMoment.time;
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     nameRef.current?.focus();
   }, []);
   const field = <K extends keyof Booking>(key: K, value: Booking[K]) =>
     setB((x) => ({ ...x, [key]: value }));
-  const dirty =
-    bookingDirty ||
-    (["seated", "completed"].includes(b.status) &&
-      (eventDate !==
-        (actual?.date ?? (sameDay ? initialMoment.date : booking.date)) ||
-        eventTime !==
-          (actual?.time ?? (sameDay ? initialMoment.time : booking.time))));
+  const dirty = bookingDirty || (recordsMoment && momentChanged);
   useUnsavedChanges("prenotazione", dirty);
   const close = () => {
     if (confirmDiscard(dirty)) onClose();
   };
-  const locked = !isNew && bookingDetailsLocked(booking);
-  const selection = options(state.tables, state.assemblies);
+  const resources = context.state;
+  const selection = resources
+    ? options(resources.tables, resources.assemblies)
+    : [];
+  const selectedTables = b.tables.join(",");
+  const tableChoice = selection.some(
+    (o) => o.tableIds.join(",") === selectedTables,
+  )
+    ? selectedTables
+    : "";
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -92,11 +116,18 @@ export function BookingForm({
       return;
     }
     try {
+      if (context.error) throw Error(context.error);
+      const actualAt = recordsMoment
+        ? (momentChanged ? undefined : recordedMoment) ??
+          stamp(moment.date, moment.time)
+        : undefined;
       onSave(
-        { ...b, name: b.name.trim() },
-        ["seated", "completed"].includes(b.status)
-          ? stamp(eventDate, eventTime)
-          : undefined,
+        {
+          ...b,
+          name: b.name.trim(),
+          tables: !locked && !tableChoice ? [] : b.tables,
+        },
+        actualAt,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -201,12 +232,21 @@ export function BookingForm({
                 disabled={locked}
                 type="time"
                 required
+                aria-describedby={
+                  context.error ? "booking-schedule-error" : undefined
+                }
+                aria-invalid={!!context.error}
                 value={b.time}
                 onInput={(e) => field("time", e.currentTarget.value)}
                 onChange={(e) => field("time", e.target.value)}
               />
             </label>
           </div>
+          {context.error && (
+            <p className="form-error" id="booking-schedule-error" role="status">
+              {context.error}
+            </p>
+          )}
           <div className="form-row two">
             <label className="form-field">
               Durata prevista (min)
@@ -252,8 +292,12 @@ export function BookingForm({
             <label className="form-field">
               Stato
               <select
+                aria-label="Stato"
                 value={b.status}
-                onChange={(e) => field("status", e.target.value as Status)}
+                onChange={(e) => {
+                  setMomentInput(null);
+                  field("status", e.target.value as Status);
+                }}
               >
                 {Object.entries(STATUS).map(([k, v]) => (
                   <option key={k} value={k}>
@@ -263,7 +307,7 @@ export function BookingForm({
               </select>
             </label>
           </div>
-          {["seated", "completed"].includes(b.status) && (
+          {recordsMoment && (
             <fieldset className="service-moment-fields">
               <legend>Istante effettivo da registrare</legend>
               <p>
@@ -276,8 +320,10 @@ export function BookingForm({
                   <input
                     type="date"
                     required
-                    value={eventDate}
-                    onChange={(e) => setEventDate(e.target.value)}
+                    value={moment.date}
+                    onChange={(e) =>
+                      setMomentInput({ date: e.target.value, time: moment.time })
+                    }
                   />
                 </label>
                 <label className="form-field">
@@ -285,8 +331,10 @@ export function BookingForm({
                   <input
                     type="time"
                     required
-                    value={eventTime}
-                    onChange={(e) => setEventTime(e.target.value)}
+                    value={moment.time}
+                    onChange={(e) =>
+                      setMomentInput({ date: moment.date, time: e.target.value })
+                    }
                   />
                 </label>
               </div>
@@ -295,8 +343,9 @@ export function BookingForm({
           <label className="form-field">
             Assegnazione tavolo
             <select
-              disabled={locked}
-              value={b.tables.join(",")}
+              aria-label="Assegnazione tavolo"
+              disabled={locked || !resources}
+              value={tableChoice}
               onChange={(e) => {
                 field(
                   "tables",
@@ -310,12 +359,12 @@ export function BookingForm({
                   {o.label} · {o.capacity} posti
                   {o.capacity < b.guests
                     ? " · capienza insufficiente"
-                    : !resourceFree(
+                    : resources && !resourceFree(
                           o.tableIds,
                           b,
-                          state.bookings,
-                          state.assemblies,
-                          state,
+                          resources.bookings,
+                          resources.assemblies,
+                          resources,
                         )
                       ? " · non disponibile"
                       : ""}
@@ -323,7 +372,9 @@ export function BookingForm({
               ))}
             </select>
             <small>
-              Se il tavolo scelto non è disponibile, cerchiamo un’alternativa.
+              {resources
+                ? "Se il tavolo scelto non è disponibile, cerchiamo un’alternativa."
+                : "Inserisci una data e un orario validi per vedere i tavoli."}
             </small>
           </label>
           <label className="form-field">
@@ -352,7 +403,14 @@ export function BookingForm({
               <button
                 className="icon-button danger delete-button"
                 type="button"
-                onClick={onDelete}
+                onClick={() => {
+                  setError("");
+                  try {
+                    onDelete();
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
                 aria-label="Elimina prenotazione"
               >
                 <Trash2 size={18} />

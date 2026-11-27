@@ -12,10 +12,17 @@ import { roomOf } from "./room";
 import { refreshDefaultLayout } from "./layouts";
 
 export type TableSpecification = NonNullable<Table["specification"]>;
+function specificationDimensions(spec: TableSpecification) {
+  const seats = spec.seats ?? 2;
+  return {
+    seats,
+    w: spec.width ?? (seats <= 2 ? 70 : Math.ceil(seats / 2) * 50),
+    h: spec.height ?? 70,
+  };
+}
+
 export function tableDimensions(spec: TableSpecification) {
-  const seats = spec.seats ?? 2,
-    w = spec.width ?? (seats <= 2 ? 70 : Math.ceil(seats / 2) * 50),
-    h = spec.height ?? 70;
+  const { seats, w, h } = specificationDimensions(spec);
   if (!Number.isInteger(seats) || seats < 1 || seats > 24)
     throw Error(
       "Posti sedia: inserisci un intero da 1 a 24 oppure lascia vuoto per 2.",
@@ -30,6 +37,36 @@ export function tableDimensions(spec: TableSpecification) {
     );
   return { seats, w: Math.round(w), h: Math.round(h) };
 }
+
+const quarterTurn = (rotation: number) => Math.abs(rotation % 180) === 90;
+
+export function inventorySpecification(table: Table): TableSpecification {
+  if (table.specification) return table.specification;
+  const rotated = quarterTurn(table.rotation);
+  return {
+    seats: table.seats,
+    width: rotated ? table.h : table.w,
+    height: rotated ? table.w : table.h,
+  };
+}
+
+export function inventoryFootprint(spec: TableSpecification, table?: Table) {
+  const shape = tableDimensions(spec);
+  if (!table) return shape;
+  const previous = specificationDimensions(inventorySpecification(table));
+  const width = Math.round(previous.w),
+    height = Math.round(previous.h);
+  if (shape.w === width && shape.h === height)
+    return { seats: shape.seats, w: table.w, h: table.h };
+
+  // The planner can align the long side of a table independently of its specification.
+  const sameOrder = width === table.w && height === table.h;
+  const reverseOrder = width === table.h && height === table.w;
+  const rotated =
+    sameOrder === reverseOrder ? quarterTurn(table.rotation) : reverseOrder;
+  return rotated ? { seats: shape.seats, w: shape.h, h: shape.w } : shape;
+}
+
 export function nextTableId(s: AppState) {
   const ids = [
     ...(s.retiredTables ?? []).map((t) => t.id),
@@ -126,7 +163,7 @@ export function updateInventoryTable(
 ): AppState {
   const old = state.tables.find((t) => t.id === id);
   if (!old) throw Error("Tavolo non trovato.");
-  const shape = tableDimensions(spec),
+  const shape = inventoryFootprint(spec, old),
     changed =
       old.seats !== shape.seats || old.w !== shape.w || old.h !== shape.h;
   const dependent =
@@ -266,7 +303,7 @@ export function applyInventoryDraft(
       updateInventoryTable(
         state,
         old.id,
-        t.specification ?? { seats: t.seats, width: t.w, height: t.h },
+        inventorySpecification(t),
         t.zone,
         date,
         time,

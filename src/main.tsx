@@ -53,6 +53,7 @@ import { STATUS, ZONES } from "./types";
 import {
   activeAt,
   applyProposal,
+  bookingDelay,
   bookingServiceDate,
   bookingTableIds,
   clock,
@@ -103,7 +104,6 @@ import { RestaurantProfile } from "./RestaurantProfile";
 import { TableManager } from "./TableManager";
 import {
   bookingDetailsLocked,
-  changeBookingStatus,
   notesForTable,
   positionLocked,
   setPositionLock,
@@ -115,13 +115,11 @@ import {
   initializeLayouts,
   refreshDefaultLayout,
   restoreDefaultPositions,
-  restoreReleasedLayouts,
   saveDefaultLayout,
   selectServiceDate,
 } from "./layouts";
 import { addDays, timeLabel } from "./calendar";
-import { bookingMinute as importBookingMinute } from "./engine";
-import { saveBookingAndFocus } from "./bookingWorkflow";
+import { changeBookingStatusAndFocus, saveBookingAndFocus } from "./bookingWorkflow";
 import "./styles.css";
 import "./service.css";
 import "./stabilization.css";
@@ -260,7 +258,8 @@ function App({
   const [inspectorTab, setInspectorTab] = useState<"bookings" | "table">(
     "bookings",
   );
-  const stateRef = useRef(state);
+  const stateRef = useRef(state),
+    lastMutation = useRef(state);
   stateRef.current = state;
   useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -285,15 +284,22 @@ function App({
     if (kind === "success" && repository.error) return;
     setToast({ message, undo, kind });
   };
-  const update = (next: AppState, effectiveAt?: number) => {
+  const update = (
+    next: AppState,
+    effectiveAt?: number,
+    { requirePersistence = false } = {},
+  ) => {
     const recorded = recordTransition(
       stateRef.current,
       next,
       effectiveAt ?? stamp(next.layoutDate ?? date, next.layoutTime ?? time),
     );
     const persisted = repository.save(recorded);
+    if (!persisted && requirePersistence)
+      throw Error(`Salvataggio non riuscito. ${repository.error}`);
     setSaved(persisted);
     stateRef.current = recorded;
+    lastMutation.current = recorded;
     setState(recorded);
     if (!persisted)
       notify(
@@ -303,6 +309,7 @@ function App({
       );
     setApproved(null);
     setProposal(null);
+    return recorded;
   };
   const attempt = (fn: () => void) => {
     try {
@@ -408,27 +415,25 @@ function App({
   const shiftDate = (delta: number) => changeDate(addDays(date, delta));
   const onSave = (b: Booking, eventAt?: number) => {
     assertPanelSave("prenotazione");
-    const previous = state.bookings.find((x) => x.id === b.id),
+    const source = stateRef.current,
+      previous = source.bookings.find((x) => x.id === b.id),
       existed = !!previous;
-    const focused = saveBookingAndFocus(state, b, date, time, eventAt),
-      next = focused.state,
+    const focused = saveBookingAndFocus(source, b, date, time, eventAt),
+      next = update(focused.state, eventAt, { requirePersistence: true }),
       serviceDate = focused.date,
       nextTime = focused.time;
-    update(next, eventAt);
     setForm(null);
     setDate(serviceDate);
     setTime(nextTime);
     setSearch("");
     setStatusFilter("all");
     setInspectorTab("bookings");
-    if (view !== "bookings") navigate("room");
-    setApproved(null);
     const savedBooking = next.bookings.find((x) => x.id === b.id)!;
     if (
       savedBooking.status === "pending" &&
       !(previous && previous.status !== b.status && b.status === "pending")
     ) {
-      navigate("room");
+      setView("room");
       calculate(next, serviceDate, nextTime);
       notify(
         `Prenotazione salvata per ${b.guests} persone · calcolo della proposta in corso.`,
@@ -436,70 +441,86 @@ function App({
         "warning",
       );
     } else {
-      setProposal(null);
+      if (view !== "bookings") setView("room");
       notify(
         `${existed ? "Prenotazione aggiornata" : "Prenotazione aggiunta"}${savedBooking.tables.length ? " · " + savedBooking.tables.join(" + ") : ""}`,
       );
     }
   };
-  const deleteBooking = (id: string) =>
-    attempt(() => {
-      const before = stateRef.current;
-      const b = before.bookings.find((b) => b.id === id);
-      if (!b) return;
-      const serviceAt = b.endedAt ?? b.seatedAt ?? stamp(b.date, b.time);
-      const next = deleteReservation(before, id, date, time);
-      update(next, serviceAt);
-      const afterDeletion = stateRef.current;
-      setForm(null);
-      notify(
-        next.layoutNotice ??
-          `Prenotazione di ${b.name} eliminata · disposizione ripristinata`,
-        () =>
-          attempt(() => {
-            update(
-              undoBookingDeletion(before, afterDeletion, stateRef.current),
-              serviceAt,
-            );
-            notify(
-              "Prenotazione ripristinata con lo stato e l’assegnazione originali",
-            );
-          }),
-      );
-    });
+  const deleteBooking = (id: string) => {
+    assertPanelSave("prenotazione");
+    const before = stateRef.current;
+    const b = before.bookings.find((b) => b.id === id);
+    if (!b) return;
+    const serviceAt = b.endedAt ?? b.seatedAt ?? stamp(b.date, b.time);
+    const next = deleteReservation(before, id, date, time);
+    const afterDeletion = update(next, serviceAt, { requirePersistence: true });
+    setForm(null);
+    const undo = () => {
+      try {
+        const current = stateRef.current,
+          restored = undoBookingDeletion(before, afterDeletion, lastMutation.current);
+        update(
+          selectServiceDate(
+            restored,
+            current.layoutDate ?? date,
+            current.layoutTime ?? time,
+          ),
+          serviceAt,
+          { requirePersistence: true },
+        );
+        notify(
+          "Prenotazione ripristinata con lo stato e l’assegnazione originali",
+        );
+      } catch (error) {
+        notify(
+          (error as Error).message,
+          lastMutation.current === afterDeletion ? undo : undefined,
+          "error",
+        );
+      }
+    };
+    notify(
+      next.layoutNotice ??
+        `Prenotazione di ${b.name} eliminata · disposizione ripristinata`,
+      undo,
+    );
+  };
   const [serviceAction, setServiceAction] = useState<{
     booking: Booking;
     status: Status;
   } | null>(null);
-  const changeStatus = (b: Booking, status: Status, eventAt?: number) => {
-    if (eventAt === undefined && ["seated", "completed"].includes(status)) {
+  const applyStatusChange = (b: Booking, status: Status, eventAt?: number) => {
+    const focused = changeBookingStatusAndFocus(
+      stateRef.current,
+      b.id,
+      status,
+      date,
+      time,
+      eventAt,
+    );
+    const next = update(focused.state, eventAt, { requirePersistence: true });
+    setDate(focused.date);
+    setTime(focused.time);
+    if (focused.date !== date || focused.time !== time) setSelected(null);
+    if (
+      status !== "pending" &&
+      next.bookings.find((x) => x.id === b.id)?.status === "pending"
+    ) {
+      calculate(next, focused.date, focused.time);
+      notify(
+        "Serve preparare una composizione adatta. Approva e conferma l’allestimento, poi aggiorna lo stato del servizio.",
+        undefined,
+        "warning",
+      );
+    } else notify(`${b.name} · ${STATUS[status]}`);
+  };
+  const changeStatus = (b: Booking, status: Status) => {
+    if (status === "seated" || status === "completed") {
       setServiceAction({ booking: b, status });
       return;
     }
-    attempt(() => {
-      let next = changeBookingStatus(
-        state,
-        b.id,
-        status,
-        eventAt ??
-          stamp(
-            bookingServiceDate(b),
-            bookingServiceDate(b) === date ? time : importBookingMinute(b),
-          ),
-      );
-      if (["cancelled", "pending"].includes(status))
-        next = restoreReleasedLayouts(next, b, date, time);
-      update(next, eventAt);
-      if (
-        status !== "pending" &&
-        next.bookings.find((x) => x.id === b.id)?.status === "pending"
-      ) {
-        calculate(next, date, time);
-        notify(
-          "Serve preparare una composizione adatta. Approva e conferma l’allestimento, poi aggiorna lo stato del servizio.",
-        );
-      } else notify(`${b.name} · ${STATUS[status]}`);
-    });
+    attempt(() => applyStatusChange(b, status));
   };
   const selectTable = (id: string) => {
     setSelected(id);
@@ -1112,6 +1133,7 @@ function App({
                             <BookingCard
                               key={b.id}
                               booking={b}
+                              delay={bookingDelay(state, b)}
                               index={i}
                               onEdit={() => setForm(b)}
                               onSelectTable={() => {
@@ -1339,9 +1361,10 @@ function App({
               time={time}
               onSave={(next) => {
                 assertPanelSave("inventario tavoli");
-                update(next);
+                const saved = update(next, undefined, { requirePersistence: true });
                 setSelected(null);
                 notify("Inventario tavoli salvato · sala aggiornata");
+                return saved;
               }}
             />
           )}
@@ -1523,6 +1546,7 @@ function App({
                       restaurantConfig.service.defaultView,
                     );
                     stateRef.current = reset;
+                    lastMutation.current = reset;
                     setState(reset);
                     setDate(localDate());
                     setTime(1170);
@@ -1550,7 +1574,7 @@ function App({
           viewTime={time}
           onClose={() => setServiceAction(null)}
           onApply={(at) => {
-            changeStatus(serviceAction.booking, serviceAction.status, at);
+            applyStatusChange(serviceAction.booking, serviceAction.status, at);
             setServiceAction(null);
           }}
         />
@@ -1614,12 +1638,14 @@ function Metric({
 
 function BookingCard({
   booking: b,
+  delay,
   index,
   onEdit,
   onSelectTable,
   onStatus,
 }: {
   booking: Booking;
+  delay?: ReturnType<typeof bookingDelay>;
   index: number;
   onEdit: () => void;
   onSelectTable: () => void;
@@ -1684,6 +1710,13 @@ function BookingCard({
         {b.status === "pending" && (
           <p className="pending-note">
             Salvata · cerca una composizione adatta.
+          </p>
+        )}
+        {delay && (
+          <p className="pending-note">
+            {Number.isFinite(delay.availableAt)
+              ? `Il servizio di ${delay.booking.name} è proseguito oltre il previsto. Tavolo disponibile dalle ${formatInstant(delay.availableAt)}, incluso il riassetto.`
+              : `Il servizio di ${delay.booking.name} è ancora aperto. Il tavolo sarà disponibile dopo la conclusione e il riassetto.`}
           </p>
         )}
       </div>
@@ -2340,7 +2373,10 @@ function TableInspector({
         Prenotazioni e servizi attivi <span>{bs.length}</span>
       </h3>
       {bs.some(
-        (b) => bookingServiceDate(b) !== date && activeAt(b, date, time),
+        (b) =>
+          b.status === "seated" &&
+          bookingServiceDate(b) !== date &&
+          activeAt(b, date, time),
       ) && (
         <div className="info-box">
           È ancora aperto un servizio del giorno precedente. Concludilo quando
@@ -2352,6 +2388,7 @@ function TableInspector({
           <BookingCard
             key={b.id}
             booking={b}
+            delay={bookingDelay(state, b)}
             index={0}
             onEdit={() => onEditBooking(b)}
             onSelectTable={() => {}}
