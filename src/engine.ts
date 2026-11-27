@@ -26,16 +26,18 @@ export function bookingServiceDate(b: Pick<Booking, "date" | "time">): string {
     ? b.date
     : addCivilDays(b.date, -1);
 }
+const plannedDiningEnd = (b: Booking) =>
+  stamp(b.date, b.time) + b.duration * 60000;
+const hasActualService = (b: Booking) =>
+  b.status === "seated" || b.status === "completed";
+const seatingTime = (b: Booking) => b.seatedAt ?? stamp(b.date, b.time);
+export function diningEnd(b: Booking): number {
+  if (b.status === "seated") return Infinity;
+  if (b.status === "completed" && b.endedAt !== undefined) return b.endedAt;
+  return plannedDiningEnd(b);
+}
 export function interval(b: Booking): [number, number] {
-  const start = stamp(b.date, b.time);
-  return [
-    start,
-    b.status === "seated"
-      ? Infinity
-      : b.status === "completed"
-        ? (b.endedAt ?? start + b.duration * 60000) + b.reset * 60000
-        : start + (b.duration + b.reset) * 60000,
-  ];
+  return [stamp(b.date, b.time), diningEnd(b) + b.reset * 60000];
 }
 export function overlaps(a: Booking, b: Booking) {
   if (a.status === "cancelled" || b.status === "cancelled") return false;
@@ -67,8 +69,13 @@ export function bookingUsesCurrentLayout(s: AppState, b: Booking): boolean {
   if (!s.layoutDate) return true;
   if (date !== s.layoutDate) return false;
   if (s.layoutTime === undefined || !s.serviceTimeline) return true;
+  // A late service still occupies the resources from its own layout.
+  const layoutEnd = Math.min(
+    interval(b)[1],
+    plannedDiningEnd(b) + b.reset * 60000,
+  );
   return (
-    interval(b)[1] > stamp(date, s.layoutTime) &&
+    layoutEnd > stamp(date, s.layoutTime) &&
     stamp(b.date, b.time) < stamp(date, nextLayoutTime(s, date, s.layoutTime))
   );
 }
@@ -87,17 +94,16 @@ export function tableState(
   const active = s.bookings.filter(
     (b) => bookingTableIds(s, b).includes(id) && activeAt(b, date, time),
   );
-  if (active.some((b) => b.status === "seated")) return "occupied";
+  if (!active.length) return "free";
+  const at = stamp(date, time);
   if (
     active.some(
-      (b) =>
-        b.status === "completed" ||
-        stamp(date, time) >= stamp(b.date, b.time) + b.duration * 60000,
+      (b) => hasActualService(b) && at >= seatingTime(b) && at < diningEnd(b),
     )
   )
-    return "cleaning";
-  if (active.length) return "reserved";
-  return "free";
+    return "occupied";
+  if (active.some((b) => at >= diningEnd(b))) return "cleaning";
+  return "reserved";
 }
 export function options(tables: Table[], groups: Assembly[]) {
   const grouped = new Set(groups.flatMap((g) => g.tableIds));
@@ -190,22 +196,43 @@ export function assignmentCapacity(s: AppState, ids: string[]): number {
   }
   return ids.length === 1 ? s.tables.find((t) => t.id === ids[0])!.seats : 0;
 }
-/** Existing scheduled turns stay on the register while actual occupancy remains open.
- * Availability still uses the unbounded interval; this exception never assigns new guests.
+/** An overrun can delay a later planned turn without invalidating its booking.
+ * New assignments still use resourceFree, which includes the actual release.
  */
 export function reservationConflict(a: Booking, b: Booking): boolean {
   if (!overlaps(a, b)) return false;
-  const open =
-      a.status === "seated" ? a : b.status === "seated" ? b : undefined,
-    other = open === a ? b : a;
-  if (
-    open &&
-    ["confirmed", "arrived"].includes(other.status) &&
-    stamp(other.date, other.time) >=
-      stamp(open.date, open.time) + (open.duration + open.reset) * 60000
-  )
-    return false;
-  return true;
+  if (hasActualService(a) && hasActualService(b))
+    return seatingTime(a) < interval(b)[1] && seatingTime(b) < interval(a)[1];
+  const actual = hasActualService(a) ? a : b;
+  const planned = actual === a ? b : a;
+  return !(
+    hasActualService(actual) &&
+    (planned.status === "confirmed" || planned.status === "arrived") &&
+    stamp(planned.date, planned.time) >=
+      plannedDiningEnd(actual) + actual.reset * 60000
+  );
+}
+export function bookingDelay(
+  s: AppState,
+  b: Booking,
+): { booking: Booking; availableAt: number } | undefined {
+  if (b.status !== "confirmed" && b.status !== "arrived") return;
+  const ids = bookingTableIds(s, b);
+  let delay: { booking: Booking; availableAt: number } | undefined;
+  for (const other of s.bookings) {
+    if (
+      other.id === b.id ||
+      !hasActualService(other) ||
+      !bookingTableIds(s, other).some((id) => ids.includes(id)) ||
+      !overlaps(b, other) ||
+      reservationConflict(b, other)
+    )
+      continue;
+    const availableAt = interval(other)[1];
+    if (!delay || availableAt > delay.availableAt)
+      delay = { booking: other, availableAt };
+  }
+  return delay;
 }
 /** Every saved change crossed by a reservation must keep its occupied unit. */
 export function validateBookingTimeline(

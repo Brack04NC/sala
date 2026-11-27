@@ -1,5 +1,5 @@
 import type { Booking } from "./types";
-import { clock, interval, stamp } from "./engine";
+import { clock, diningEnd, interval, stamp } from "./engine";
 import { addCivilDays, civilMinute } from "./time";
 export type CalendarMode = "day" | "week" | "month";
 export const addDays = addCivilDays;
@@ -47,18 +47,12 @@ export function calendarEvents(
       const [start, rawEnd] = interval(b),
         end = b.status === "cancelled" ? start + b.duration * 60000 : rawEnd;
       if (start >= to || end <= from) return [];
-      const diningEnd =
-        b.status === "seated"
-          ? Infinity
-          : b.status === "completed"
-            ? (b.endedAt ?? start + b.duration * 60000)
-            : start + b.duration * 60000;
       return [
         {
           booking: b,
           start: Math.max(start, from),
           end: Math.min(end, to),
-          diningEnd: Math.min(diningEnd, to),
+          diningEnd: Math.min(diningEnd(b), to),
           continuesBefore: start < from,
           continuesAfter: end > to,
           lane: 0,

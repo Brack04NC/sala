@@ -5,8 +5,10 @@ import {
   bookingServiceDate,
   bookingTableIds,
   effectiveTableIds,
+  findAssignment,
   interval,
   reservationConflict,
+  resourceFree,
   saveBooking,
   stamp,
   tableState,
@@ -31,7 +33,39 @@ export function changeBookingStatus(
   const old = state.bookings.find((b) => b.id === id);
   if (!old) throw Error("Prenotazione non trovata.");
   if (old.status === status) return state;
-  const b: Booking = { ...old, status };
+  return applyBookingStatus(state, { ...old, status }, now, old);
+}
+function updateBooking(state: AppState, b: Booking): Booking[] {
+  return state.bookings.some((old) => old.id === b.id)
+    ? state.bookings.map((old) => (old.id === b.id ? b : old))
+    : [...state.bookings, b];
+}
+function assertBookingValid(state: AppState, b: Booking, checkConclusion = true) {
+  const error = validateBookings(state, -Infinity);
+  if (error) throw Error(error);
+  // Historical archives can contain legacy concluded records. Check newly
+  // registered conclusions against other explicit conclusions at write time.
+  if (b.status !== "completed" || !checkConclusion) return;
+  const ids = bookingTableIds(state, b);
+  const conflicting = state.bookings.find(
+    (other) =>
+      other.id !== b.id &&
+      other.status === "completed" &&
+      other.endedAt !== undefined &&
+      bookingTableIds(state, other).some((id) => ids.includes(id)) &&
+      reservationConflict(b, other),
+  );
+  if (conflicting)
+    throw Error(`L’occupazione effettiva si sovrappone a ${conflicting.name}.`);
+}
+function applyBookingStatus(
+  state: AppState,
+  input: Booking,
+  now: number,
+  old?: Booking,
+): AppState {
+  const b = { ...input },
+    { id, status } = b;
   if (status === "pending" || status === "cancelled") {
     b.tables = [];
     delete b.seatedAt;
@@ -39,9 +73,9 @@ export function changeBookingStatus(
     if (status === "pending") {
       b.assignmentPaused = true;
       const group = state.assemblies.find((g) =>
-        g.tableIds.some((t) => old.tables.includes(t)),
+        g.tableIds.some((t) => old?.tables.includes(t)),
       );
-      b.resizeFrom = group ? [...group.tableIds] : old.resizeFrom;
+      b.resizeFrom = group ? [...group.tableIds] : old?.resizeFrom;
       b.issue =
         "Da assegnare. Puoi modificare i dettagli e ricalcolare la sala.";
     } else {
@@ -50,23 +84,71 @@ export function changeBookingStatus(
       delete b.assignmentPaused;
     }
   } else {
-    if (!b.tables.length || assignmentCapacity(state, b.tables) < b.guests) {
-      const candidate = saveBooking(
-        state,
-        { ...b, status: "pending", tables: [], assignmentPaused: false },
-        now,
-      );
-      const assigned = candidate.bookings.find((x) => x.id === id)!;
-      // Reconfiguration still requires the usual physical approval, even when
-      // requested by selecting Confirmed instead of editing the booking form.
-      if (assigned.status === "pending") return candidate;
-      b.tables = [...assigned.tables];
-    }
+    if ((status === "seated" || status === "completed") && !Number.isFinite(now))
+      throw Error("Istante effettivo non valido.");
     if (status === "seated") {
       if (now < stamp(b.date, b.time))
         throw Error(
           "Sposta l’orario visualizzato all’arrivo della prenotazione prima di accomodare.",
         );
+      b.seatedAt = now;
+      delete b.endedAt;
+    } else if (status === "completed") {
+      if (old?.seatedAt !== undefined) b.seatedAt = old.seatedAt;
+      if (now < (b.seatedAt ?? stamp(b.date, b.time)))
+        throw Error(
+          "La conclusione non può precedere l’accomodamento o l’inizio prenotato. Scegli esplicitamente un istante corretto.",
+        );
+      b.endedAt = now;
+    } else {
+      delete b.seatedAt;
+      delete b.endedAt;
+    }
+    delete b.issue;
+    delete b.resizeFrom;
+    delete b.assignmentPaused;
+    const actual = status === "seated" || status === "completed";
+    const needsAssignment =
+      !old ||
+      old.status === "pending" ||
+      !b.tables.length ||
+      assignmentCapacity(state, b.tables) < b.guests;
+    if (needsAssignment) {
+      if (actual) {
+        const request: Booking =
+          status === "seated" ? { ...b, status: "confirmed" } : b;
+        if (
+          assignmentCapacity(state, b.tables) < b.guests ||
+          !resourceFree(
+            b.tables,
+            request,
+            state.bookings,
+            state.assemblies,
+            state,
+          )
+        ) {
+          const assignment = findAssignment(state, request);
+          if (!assignment)
+            throw Error(
+              "Non ci sono tavoli disponibili per registrare questo servizio. Salva la richiesta Da assegnare per preparare un allestimento.",
+            );
+          b.tables = [...assignment.tableIds];
+        }
+      } else {
+        const context = old
+          ? {
+              ...state,
+              bookings: updateBooking(state, { ...b, status: "pending" }),
+            }
+          : state;
+        // A turn that needs a physical reconfiguration still goes through the planner.
+        const candidate = saveBooking(context, b, now);
+        const assigned = candidate.bookings.find((x) => x.id === id)!;
+        if (assigned.status === "pending") return candidate;
+        b.tables = [...assigned.tables];
+      }
+    }
+    if (status === "seated") {
       const ids = effectiveTableIds(b.tables, state.assemblies);
       const blocking = state.bookings.find(
         (other) =>
@@ -81,33 +163,7 @@ export function changeBookingStatus(
         throw Error(
           `Il tavolo è ancora impegnato da ${blocking.name}. Concludi il servizio o riassegna la prenotazione.`,
         );
-      if (b.seatedAt === undefined) b.seatedAt = now;
-      delete b.endedAt;
-    } else if (status === "completed") {
-      if (now < (b.seatedAt ?? stamp(b.date, b.time)))
-        throw Error(
-          "La conclusione non può precedere l’accomodamento o l’inizio prenotato. Scegli esplicitamente un istante corretto.",
-        );
-      b.endedAt = now;
-    } else {
-      delete b.seatedAt;
-      delete b.endedAt;
-      const ids = effectiveTableIds(b.tables, state.assemblies);
-      if (
-        state.bookings.some(
-          (other) =>
-            other.id !== b.id &&
-            bookingTableIds(state, other).some((id) => ids.includes(id)) &&
-            reservationConflict(b, other),
-        )
-      )
-        throw Error(
-          "Il nuovo stato crea un conflitto con un’altra prenotazione. Torna a Da assegnare per ricalcolare il tavolo.",
-        );
     }
-    delete b.issue;
-    delete b.resizeFrom;
-    delete b.assignmentPaused;
   }
   const resetMovement =
     status === "seated"
@@ -115,14 +171,13 @@ export function changeBookingStatus(
       : new Set<string>();
   const next = {
     ...state,
-    bookings: state.bookings.map((old) => (old.id === id ? b : old)),
+    bookings: updateBooking(state, b),
     tables: state.tables.map((t) =>
       resetMovement.has(t.id) ? { ...t, manualMoveAllowed: false } : t,
     ),
     revision: state.revision + 1,
   };
-  const error = validateBookings(next, -Infinity);
-  if (error) throw Error(error);
+  assertBookingValid(next, b);
   return next;
 }
 /** The user-facing form protects confirmed details; the lower-level planner API remains separate. */
@@ -132,8 +187,8 @@ export function saveBookingInput(
   now: number,
 ): AppState {
   const old = state.bookings.find((b) => b.id === input.id);
-  if (!old) return saveBooking(state, input, now);
   if (
+    old &&
     bookingDetailsLocked(old) &&
     protectedFields.some(
       (key) => JSON.stringify(old[key]) !== JSON.stringify(input[key]),
@@ -142,43 +197,18 @@ export function saveBookingInput(
     throw Error(
       "Dettagli bloccati: salva prima lo stato Da assegnare, poi riapri la prenotazione per modificarli.",
     );
-  if (old.status === "pending" && input.status === "confirmed") {
-    const confirmation = { ...input };
-    delete confirmation.assignmentPaused;
-    delete confirmation.issue;
-    delete confirmation.resizeFrom;
-    delete confirmation.seatedAt;
-    delete confirmation.endedAt;
-    const candidate = saveBooking(
-      {
-        ...state,
-        bookings: state.bookings.map((b) =>
-          b.id === input.id ? { ...input, status: "pending" } : b,
-        ),
-      },
-      confirmation,
-      now,
-    );
+  if (!old || old.status !== input.status) {
+    if (!old && input.status === "pending") return saveBooking(state, input, now);
+    const candidate = applyBookingStatus(state, input, now, old);
     if (
+      old?.status === "pending" &&
+      input.status === "confirmed" &&
       candidate.bookings.find((b) => b.id === input.id)?.status !== "confirmed"
     )
       throw Error(
         "Conferma non disponibile per questi dettagli. Salva come Da assegnare per calcolare una proposta.",
       );
-    const error = validateBookings(candidate, -Infinity);
-    if (error) throw Error(error);
     return candidate;
-  }
-  if (old.status !== input.status) {
-    const next = changeBookingStatus(state, old.id, input.status, now);
-    return {
-      ...next,
-      bookings: next.bookings.map((b) =>
-        b.id === input.id
-          ? { ...b, name: input.name, notes: input.notes, zone: input.zone }
-          : b,
-      ),
-    };
   }
   if (bookingDetailsLocked(old)) {
     const eventField =
@@ -189,31 +219,28 @@ export function saveBookingInput(
           : undefined;
     if (
       eventField &&
-      now <
-        (eventField === "endedAt"
-          ? (old.seatedAt ?? stamp(old.date, old.time))
-          : stamp(old.date, old.time))
+      (!Number.isFinite(now) ||
+        now <
+          (eventField === "endedAt"
+            ? (old.seatedAt ?? stamp(old.date, old.time))
+            : stamp(old.date, old.time)))
     )
       throw Error(
         "Istante effettivo non valido: rispetta l’ordine del servizio.",
       );
+    const corrected = {
+      ...old,
+      name: input.name,
+      notes: input.notes,
+      zone: input.zone,
+      ...(eventField ? { [eventField]: now } : {}),
+    };
     const next = {
       ...state,
-      bookings: state.bookings.map((b) =>
-        b.id === input.id
-          ? {
-              ...b,
-              name: input.name,
-              notes: input.notes,
-              zone: input.zone,
-              ...(eventField ? { [eventField]: now } : {}),
-            }
-          : b,
-      ),
+      bookings: updateBooking(state, corrected),
       revision: state.revision + 1,
     };
-    const error = validateBookings(next, -Infinity);
-    if (error) throw Error(error);
+    assertBookingValid(next, corrected, corrected.endedAt !== old.endedAt);
     return next;
   }
   return saveBooking(state, { ...input, assignmentPaused: false }, now);
