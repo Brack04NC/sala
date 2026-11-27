@@ -1,0 +1,30 @@
+SALA · parte della soluzione RISTO
+Codice completo · consegna v15
+Base pubblicata v14, commit 3c8d4d40cc994891d3927773fff1939c865b3512
+
+AVVIO IN LOCALE (Node.js 24.5 o successivo e npm)
+1. Estrai lo ZIP e apri la cartella Sala.
+2. Esegui npm ci
+3. Esegui npm run dev e apri l'indirizzo mostrato.
+4. Per verificare: npm test e npm run build
+5. Per provare la build: npm run preview
+
+L'archivio locale è distinto da quello del sito pubblicato.
+Per distribuire la build, pubblica il contenuto di dist/ su hosting HTTPS.
+
+AGGIORNAMENTO
+Chiudi o ricarica tutte le vecchie schede di Sala prima di aprire la v15.
+Una sola scheda per archivio può operare nello stesso sito e profilo browser.
+Per cambiare scheda, chiudi quella operativa e premi Riprova nell'altra.
+
+In Impostazioni → Backup e recupero puoi esportare un backup JSON completo
+e importare un backup dello stesso ristorante. Se i dati risultano illeggibili,
+esporta l'originale dalla schermata di recupero.
+
+DOCUMENTI
+README.md · avvio, aggiornamento e uso
+VERIFICHE-v15.md · risultati delle prove e limiti residui
+CONFIGURAZIONE-CLIENTE.md · profilo, fuso orario, loghi e colori
+ARCHITETTURA-RISTO.md · architettura di Sala e perimetro del progetto Risto
+
+Lo ZIP include sorgenti, configurazioni, dipendenze dichiarate, test e dist.

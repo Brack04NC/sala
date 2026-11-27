@@ -1,0 +1,259 @@
+.modal-host {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+.modal-host::backdrop {
+  background: rgb(24 39 31 / 0.52);
+  backdrop-filter: blur(3px);
+}
+.modal-host .modal {
+  margin: 0;
+  max-width: 100%;
+  max-height: none;
+  overflow: visible;
+}
+.session-screen {
+  min-height: 100dvh;
+  padding: 32px 20px;
+  display: grid;
+  place-items: center;
+  background: var(--cream);
+}
+.session-card {
+  padding: clamp(24px, 5vw, 48px);
+  width: min(100%, 660px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+}
+.session-card h1 {
+  font-size: clamp(26px, 4vw, 36px);
+  line-height: 1.2;
+  margin: 0;
+}
+.session-card p {
+  line-height: 1.65;
+  margin: 0;
+}
+.session-card small {
+  color: #52624f;
+  line-height: 1.5;
+}
+.session-card .backup-card {
+  padding: 20px;
+  margin: 0;
+  width: 100%;
+}
+.backup-card .inspector-actions {
+  flex-wrap: wrap;
+}
+.backup-card label.button {
+  cursor: pointer;
+  position: relative;
+}
+.backup-card label:focus-within {
+  outline: 3px solid #35775e;
+  outline-offset: 3px;
+}
+.precise-time {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+  font-size: 12px;
+}
+.precise-time label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.precise-time input[type="time"] {
+  padding: 8px 10px;
+  border: 1px solid #bdc9b9;
+  border-radius: 8px;
+  background: white;
+  min-height: 40px;
+}
+.layout-timeline {
+  display: flex;
+  gap: 7px;
+  overflow: auto;
+  padding: 4px 0 16px;
+}
+.layout-timeline button {
+  white-space: nowrap;
+  padding: 8px 12px;
+  border: 1px solid #d1dccb;
+  border-radius: 8px;
+  min-height: 42px;
+  font-size: 12px;
+}
+.layout-timeline button.active {
+  background: #e6eddb;
+  color: #234c39;
+  border-color: #73966d;
+}
+.layout-timeline small {
+  margin-left: 6px;
+  color: #52624f;
+}
+.planner-progress {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.toast.error {
+  background: #8c342f;
+  color: white;
+}
+.toast.warning {
+  background: #65501e;
+  color: white;
+}
+.toast button {
+  color: inherit;
+}
+.persistence-error {
+  position: sticky;
+  top: 12px;
+  z-index: 35;
+  box-shadow: 0 4px 20px #66303018;
+}
+.persistence-error .button {
+  margin: 6px;
+}
+.period-shortcuts {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0 24px 14px;
+  font-size: 12px;
+}
+.period-shortcuts > span {
+  margin-right: auto;
+}
+.service-moment-fields {
+  border: 1px solid #cbd7c1;
+  padding: 16px;
+  margin: 18px 0;
+  border-radius: 12px;
+}
+.service-moment-fields legend {
+  font-size: 13px;
+  font-weight: 600;
+}
+.service-moment-fields p {
+  font-size: 12px;
+  line-height: 1.55;
+}
+.calendar-event.vertical {
+  min-width: 0;
+  border-right: 4px solid white;
+  padding: 9px;
+}
+.calendar-event.vertical strong,
+.calendar-event.vertical span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  font-size: 12px;
+}
+.calendar-event:focus-visible,
+.floor-table:focus-visible {
+  outline: 3px solid #1f654e;
+  outline-offset: 3px;
+}
+.field-hint,
+.feature-subtitle,
+.muted,
+.calendar-summary,
+.calendar-legend small {
+  color: #52624f;
+}
+.draft-label {
+  color: #63521e;
+  font-size: 13px;
+}
+.settings-card form > .button {
+  margin-right: 8px;
+}
+@media (max-width: 768px) {
+  .icon-button,
+  .button,
+  .floor-controls button {
+    min-width: 42px;
+    min-height: 42px;
+  }
+  .time-labels button {
+    min-height: 40px;
+  }
+  .calendar-filters select,
+  .search-box input,
+  .archive-filters input,
+  .archive-filters select {
+    min-height: 42px;
+  }
+  .table-state,
+  .booking-meta,
+  .field-hint {
+    font-size: 12px;
+  }
+  .session-card {
+    box-sizing: border-box;
+  }
+  .precise-time {
+    gap: 12px;
+  }
+  .period-shortcuts {
+    padding: 16px;
+  }
+}
+.layout-archive {
+  margin: 12px 24px;
+  padding: 16px;
+  background: #f5f8f0;
+  border: 1px solid #d9e2d0;
+  border-radius: 12px;
+}
+.layout-archive summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 32px;
+}
+.layout-archive p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #52624f;
+}
+.layout-archive select {
+  min-height: 40px;
+  max-width: 240px;
+  border: 1px solid #bdc9b9;
+  padding: 8px;
+  border-radius: 8px;
+}
+.historical-plan svg {
+  display: block;
+  width: min(100%, 900px);
+  max-height: 540px;
+}
+.week-labels > button {
+  align-items: flex-start;
+  padding-left: 18px;
+}
+.week-hours,
+.week-labels > div:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 12;
+  background: #fafbf7;
+}

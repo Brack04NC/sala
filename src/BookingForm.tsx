@@ -1,0 +1,373 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  CalendarDays,
+  Check,
+  LockKeyhole,
+  Minus,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { AppState, Booking, Status, Zone } from "./types";
+import { STATUS, ZONES } from "./types";
+import { bookingDetailsLocked } from "./bookingActions";
+import { bookingServiceDate, options, resourceFree, stamp } from "./engine";
+import { civilParts } from "./time";
+import { Modal, confirmDiscard, useUnsavedChanges } from "./Modal";
+export function BookingForm({
+  booking,
+  isNew,
+  state,
+  viewTime,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  booking: Booking;
+  isNew: boolean;
+  state: AppState;
+  viewTime: number;
+  onClose: () => void;
+  onSave: (b: Booking, eventAt?: number) => void;
+  onDelete: () => void;
+}) {
+  const [b, setB] = useState({ ...booking }),
+    [error, setError] = useState("");
+  const bookingDirty = JSON.stringify(b) !== JSON.stringify(booking);
+  const initialMoment = civilParts(viewTime),
+    sameDay = bookingServiceDate(booking) === bookingServiceDate(initialMoment);
+  const recordedMoment =
+    booking.status === "completed"
+      ? booking.endedAt
+      : booking.status === "seated"
+        ? booking.seatedAt
+        : undefined;
+  const actual =
+    recordedMoment === undefined ? null : civilParts(recordedMoment);
+  const [eventDate, setEventDate] = useState(
+      actual?.date ?? (sameDay ? initialMoment.date : booking.date),
+    ),
+    [eventTime, setEventTime] = useState(
+      actual?.time ?? (sameDay ? initialMoment.time : booking.time),
+    );
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    nameRef.current?.focus();
+  }, []);
+  const field = <K extends keyof Booking>(key: K, value: Booking[K]) =>
+    setB((x) => ({ ...x, [key]: value }));
+  const dirty =
+    bookingDirty ||
+    (["seated", "completed"].includes(b.status) &&
+      (eventDate !==
+        (actual?.date ?? (sameDay ? initialMoment.date : booking.date)) ||
+        eventTime !==
+          (actual?.time ?? (sameDay ? initialMoment.time : booking.time))));
+  useUnsavedChanges("prenotazione", dirty);
+  const close = () => {
+    if (confirmDiscard(dirty)) onClose();
+  };
+  const locked = !isNew && bookingDetailsLocked(booking);
+  const selection = options(state.tables, state.assemblies);
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!b.name.trim() || !b.date || !b.time) {
+      setError("Inserisci nome, data e orario.");
+      return;
+    }
+    if (!Number.isInteger(b.guests) || b.guests < 1 || b.guests > 100) {
+      setError("Il numero di persone deve essere compreso tra 1 e 100.");
+      return;
+    }
+    if (
+      !Number.isFinite(b.duration) ||
+      b.duration < 15 ||
+      b.duration > 480 ||
+      !Number.isFinite(b.reset) ||
+      b.reset < 0 ||
+      b.reset > 120
+    ) {
+      setError("Durata: 15–480 minuti. Riassetto: 0–120 minuti.");
+      return;
+    }
+    try {
+      onSave(
+        { ...b, name: b.name.trim() },
+        ["seated", "completed"].includes(b.status)
+          ? stamp(eventDate, eventTime)
+          : undefined,
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <Modal onClose={close} label="Prenotazione">
+      <section
+        className="modal booking-modal"
+        aria-labelledby="booking-form-title"
+      >
+        <div className="modal-heading">
+          <span className="modal-icon">
+            <CalendarDays size={23} />
+          </span>
+          <button
+            className="icon-button"
+            onClick={close}
+            aria-label="Chiudi prenotazione"
+          >
+            <X size={21} />
+          </button>
+        </div>
+        <div className="eyebrow">UN POSTO IN PIÙ A TAVOLA</div>
+        <h2 id="booking-form-title">
+          {isNew ? "Nuova prenotazione" : "Dettagli prenotazione"}
+        </h2>
+        <p>
+          {isNew
+            ? "Accogli i prossimi ospiti. Al tavolo pensiamo insieme."
+            : "Tutti i dettagli per un’accoglienza curata."}
+        </p>
+        <form
+          onSubmit={save}
+          aria-describedby={error ? "booking-error" : undefined}
+        >
+          {locked && (
+            <div className="info-box booking-lock-info">
+              <LockKeyhole size={14} /> I dettagli del servizio sono bloccati.
+              Puoi cambiare stato, nome, preferenza e note. Per modificare
+              persone, orari o tavolo, salva prima «Da assegnare» e riapri la
+              prenotazione.
+            </div>
+          )}
+          <label className="form-field">
+            Nome e cognome
+            <input
+              ref={nameRef}
+              required
+              maxLength={80}
+              placeholder="Es. Francesca Martini"
+              value={b.name}
+              onChange={(e) => field("name", e.target.value)}
+            />
+          </label>
+          <div className="form-row">
+            <label className="form-field">
+              Persone
+              <div className="number-input">
+                <button
+                  type="button"
+                  disabled={locked}
+                  aria-label="Una persona in meno"
+                  onClick={() => field("guests", Math.max(1, b.guests - 1))}
+                >
+                  <Minus size={15} />
+                </button>
+                <input
+                  disabled={locked}
+                  aria-label="Numero di persone"
+                  type="number"
+                  min="1"
+                  max="100"
+                  required
+                  value={b.guests}
+                  onChange={(e) => field("guests", Number(e.target.value))}
+                />
+                <button
+                  type="button"
+                  disabled={locked}
+                  aria-label="Una persona in più"
+                  onClick={() => field("guests", Math.min(100, b.guests + 1))}
+                >
+                  <Plus size={15} />
+                </button>
+              </div>
+            </label>
+            <label className="form-field">
+              Data
+              <input
+                disabled={locked}
+                type="date"
+                required
+                value={b.date}
+                onInput={(e) => field("date", e.currentTarget.value)}
+                onChange={(e) => field("date", e.target.value)}
+              />
+            </label>
+            <label className="form-field">
+              Orario
+              <input
+                disabled={locked}
+                type="time"
+                required
+                value={b.time}
+                onInput={(e) => field("time", e.currentTarget.value)}
+                onChange={(e) => field("time", e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="form-row two">
+            <label className="form-field">
+              Durata prevista (min)
+              <input
+                disabled={locked}
+                type="number"
+                min="15"
+                max="480"
+                step="15"
+                required
+                value={b.duration}
+                onChange={(e) => field("duration", Number(e.target.value))}
+              />
+            </label>
+            <label className="form-field">
+              Riassetto (min)
+              <input
+                disabled={locked}
+                type="number"
+                min="0"
+                max="120"
+                step="5"
+                required
+                value={b.reset}
+                onChange={(e) => field("reset", Number(e.target.value))}
+              />
+            </label>
+          </div>
+          <div className="form-row two">
+            <label className="form-field">
+              Preferenza di zona
+              <select
+                value={b.zone}
+                onChange={(e) => field("zone", e.target.value as Zone)}
+              >
+                {Object.entries(ZONES).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="form-field">
+              Stato
+              <select
+                value={b.status}
+                onChange={(e) => field("status", e.target.value as Status)}
+              >
+                {Object.entries(STATUS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {["seated", "completed"].includes(b.status) && (
+            <fieldset className="service-moment-fields">
+              <legend>Istante effettivo da registrare</legend>
+              <p>
+                Demo: il valore proposto usa la vista solo se appartiene allo
+                stesso servizio. Verifica e conferma l’ora effettiva.
+              </p>
+              <div className="form-row two">
+                <label className="form-field">
+                  Data effettiva
+                  <input
+                    type="date"
+                    required
+                    value={eventDate}
+                    onChange={(e) => setEventDate(e.target.value)}
+                  />
+                </label>
+                <label className="form-field">
+                  Ora effettiva
+                  <input
+                    type="time"
+                    required
+                    value={eventTime}
+                    onChange={(e) => setEventTime(e.target.value)}
+                  />
+                </label>
+              </div>
+            </fieldset>
+          )}
+          <label className="form-field">
+            Assegnazione tavolo
+            <select
+              disabled={locked}
+              value={b.tables.join(",")}
+              onChange={(e) => {
+                field(
+                  "tables",
+                  e.target.value ? e.target.value.split(",") : [],
+                );
+              }}
+            >
+              <option value="">Automatica · migliore disponibilità</option>
+              {selection.map((o) => (
+                <option value={o.tableIds.join(",")} key={o.id}>
+                  {o.label} · {o.capacity} posti
+                  {o.capacity < b.guests
+                    ? " · capienza insufficiente"
+                    : !resourceFree(
+                          o.tableIds,
+                          b,
+                          state.bookings,
+                          state.assemblies,
+                          state,
+                        )
+                      ? " · non disponibile"
+                      : ""}
+                </option>
+              ))}
+            </select>
+            <small>
+              Se il tavolo scelto non è disponibile, cerchiamo un’alternativa.
+            </small>
+          </label>
+          <label className="form-field">
+            Note <span className="optional">facoltative</span>
+            <textarea
+              maxLength={500}
+              rows={2}
+              placeholder="Un’occasione speciale, una preferenza…"
+              value={b.notes}
+              onChange={(e) => field("notes", e.target.value)}
+            />
+          </label>
+          {error && (
+            <div
+              id="booking-error"
+              className="form-error"
+              role="alert"
+              tabIndex={-1}
+            >
+              {error}
+            </div>
+          )}
+          {b.issue && <div className="info-box">{b.issue}</div>}
+          <div className="modal-footer">
+            {!isNew && (
+              <button
+                className="icon-button danger delete-button"
+                type="button"
+                onClick={onDelete}
+                aria-label="Elimina prenotazione"
+              >
+                <Trash2 size={18} />
+              </button>
+            )}
+            <button className="button secondary" type="button" onClick={close}>
+              Annulla
+            </button>
+            <button className="button primary" type="submit">
+              <Check size={16} />
+              {isNew ? "Aggiungi prenotazione" : "Salva modifiche"}
+            </button>
+          </div>
+        </form>
+      </section>
+    </Modal>
+  );
+}
