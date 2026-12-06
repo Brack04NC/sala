@@ -11,7 +11,7 @@ const archive = (page) => page.evaluate(
 );
 
 test("inventory draft can be saved after abandoning a conflicting settings draft", async (t) => {
-  const page = await openPage(t);
+  const page = await openPage(t, { legacyDemo: true });
   await navigate(page, "Impostazioni");
   await button(page, "Seleziona tavolo T1").click();
   const zone = page.getByLabel("Preferenza di posizione del tavolo");
@@ -30,7 +30,7 @@ test("inventory draft can be saved after abandoning a conflicting settings draft
 });
 
 test("inventory keeps the footprint of a rotated table with a booking", async (t) => {
-  const page = await openPage(t);
+  const page = await openPage(t, { legacyDemo: true });
   const table = async () => (await archive(page)).tables.find((t) => t.id === "T6");
   const zone = page.getByLabel("Preferenza di posizione del tavolo");
   const editPositionPreference = async (value) => {

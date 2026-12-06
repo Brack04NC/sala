@@ -1,116 +1,155 @@
 import { restaurantConfig } from "./restaurant.config";
-import type { AppState, Booking, Table } from "./types";
+import type { AppState, Assembly, Booking, RoomPlan, Table } from "./types";
 import { localDate } from "./engine";
-import { createDefaultRoom } from "./room";
+import { configureSeating } from "./geometry";
+
+const tableModule = 66;
+const clearance = 25;
+
+const banquetX = 98;
+const banquetY = 98;
+const shortSide = tableModule;
+const longSide = 2 * tableModule;
+const smallTableX = 310;
+const demoRoom: RoomPlan = {
+  w: 700,
+  h: 1000,
+  elements: [
+    { id: "north-door", kind: "door", label: "Porta superiore", side: "north", x: 595, y: 0, w: 100, h: 25, accessDepth: 100 },
+    { id: "entry", kind: "door", label: "Ingresso", side: "south", x: 595, y: 975, w: 100, h: 25, accessDepth: 100 },
+    { id: "column", kind: "column", label: "Colonna", x: 380, y: 480, w: 40, h: 40 },
+    { id: "wardrobe", kind: "fixed", label: "Armadio", x: 650, y: 400, w: 50, h: 200 },
+    { id: "right-passage", kind: "passage", label: "Passaggio lato armadio", x: 560, y: 0, w: 90, h: 1000 },
+    { id: "banquet-turn", kind: "freezone", label: "Manovra", x: banquetX + shortSide, y: banquetY + shortSide, w: 48, h: 52 },
+  ],
+};
+
+function demoTable(number: number, x: number, y: number, vertical = false): Table {
+  const rectangle = number <= 9;
+  const modules = rectangle ? 2 : 1;
+  const seatProfile = rectangle ? "rectangle6" : "square4";
+  return {
+    id: `T${number}`,
+    x,
+    y,
+    w: (vertical ? 1 : modules) * tableModule,
+    h: (vertical ? modules : 1) * tableModule,
+    seats: rectangle ? 6 : 4,
+    rotation: vertical ? 90 : 0,
+    locked: false,
+    zone: "inner",
+    seatProfile,
+    specification: { seatProfile },
+  };
+}
+
 export function createDemo(date = localDate()): AppState {
-  const tables: Table[] = Array.from({ length: 12 }, (_, i) => {
-    const row = Math.floor(i / 4),
-      col = i % 4;
-    return {
-      id: `T${i + 1}`,
-      x: [100, 290, 640, 830][col],
-      y: [225, 425, 625][row],
-      w: row === 1 ? 100 : 70,
-      h: 70,
-      seats: row === 1 ? 4 : 2,
-      rotation: 0,
-      locked: false,
-      zone: col === 0 || col === 3 ? "window" : "inner",
-    };
-  });
-  const rows: Array<
-    [string, number, string, string[], Booking["status"], number?]
+  const room = structuredClone(demoRoom);
+  const tables: Table[] = [];
+  function placeRow(x: number, y: number, tableNumbers: number[], vertical = false) {
+    for (const number of tableNumbers) {
+      const table = demoTable(number, x, y, vertical);
+      tables.push(table);
+      if (vertical) y += table.h;
+      else x += table.w;
+    }
+  }
+  placeRow(banquetX, banquetY, [1, 2, 3, 4, 5, 6], true);
+  placeRow(banquetX + shortSide, banquetY, [7, 8, 9]);
+  const banquet: Assembly = {
+    id: "demo-banquet-l",
+    label: "Tavolata a L",
+    tableIds: tables.map((table) => table.id),
+    capacity: 0,
+    seating: {
+      T2: "long-sides", T3: "long-sides", T4: "long-sides", T5: "long-sides",
+      T6: "long-sides-with-head", T8: "long-sides", T9: "long-sides",
+    },
+  };
+  placeRow(smallTableX, 310, [10, 11, 12]);
+  placeRow(smallTableX, 542, [13, 14, 15]);
+  placeRow(smallTableX, 754, [16, 17, 18]);
+  tables.push(demoTable(19, smallTableX + longSide, 754 + shortSide));
+  const upper: Assembly = { id: "demo-upper", label: "Tavolata alta", tableIds: ["T10", "T11", "T12"], capacity: 0 };
+  const center: Assembly = { id: "demo-center", label: "Tavolata centrale", tableIds: ["T13", "T14", "T15"], capacity: 0 };
+  const lower: Assembly = { id: "demo-lower", label: "Tavolata bassa", tableIds: ["T16", "T17", "T18", "T19"], capacity: 0 };
+  const assemblies = [banquet, upper, center, lower];
+  const chairs = configureSeating(tables, assemblies, room, clearance);
+  for (const assembly of assemblies)
+    assembly.capacity = assembly.tableIds.reduce((total, id) => total + chairs[id].length, 0);
+  const examples: Array<
+    [string, number, string, string[], Booking["status"]]
   > = [
-    ["Giulia Bianchi", 2, "19:00", ["T1"], "confirmed"],
-    ["Marco Rossi", 4, "19:15", ["T5"], "confirmed"],
-    ["Sofia Moretti", 2, "19:30", ["T4"], "arrived"],
-    ["Luca Ferrari", 4, "20:00", ["T6"], "confirmed"],
-    ["Anna Romano", 2, "20:15", ["T2"], "confirmed"],
-    ["Davide Conti", 6, "20:30", [], "pending"],
-    ["Elena Ricci", 2, "21:00", ["T3"], "confirmed"],
-    ["Matteo Gallo", 4, "21:15", ["T6"], "confirmed", 60],
-    ["Chiara Costa", 2, "22:00", ["T9"], "confirmed"],
-    ["Alessandro Greco", 4, "22:30", ["T6"], "confirmed"],
+    ["Giulia Bianchi", 45, "19:00", banquet.tableIds, "confirmed"],
+    ["Marco Rossi", 6, "19:15", upper.tableIds, "confirmed"],
+    ["Sofia Moretti", 6, "19:30", center.tableIds, "arrived"],
+    ["Luca Ferrari", 8, "19:30", lower.tableIds, "confirmed"],
+    ["Anna Romano", 4, "21:00", upper.tableIds, "confirmed"],
+    ["Davide Conti", 36, "21:00", [], "pending"],
   ];
-  // T6 turns at 21:15 and 22:30, including the 15 minute reset.
-  const bookings: Booking[] = rows.map(
-    ([name, guests, time, ids, status, duration], i) => ({
-      id: `demo-${i + 1}`,
+  const bookings = examples.map<Booking>(
+    ([name, guests, time, ids, status], index) => ({
+      id: `demo-${index + 1}`,
       name,
       guests,
       time,
       date,
-      tables: ids,
+      tables: [...ids],
       status,
-      duration: i === 3 ? 60 : (duration ?? 90),
+      duration: 90,
       reset: 15,
       zone: "any",
-      notes:
-        i === 1
-          ? "Anniversario. Un piccolo pensiero a fine cena."
-          : i === 5
-            ? "Cena tra amici. Preferibilmente un tavolo unico."
-            : "",
+      notes: "",
     }),
   );
-  // Keep a pair of 4-seat tables unused all evening, so the 6-person request has a feasible proposal.
   return {
     schema: 1,
     revision: 0,
     demoOccupancyVersion: 1,
     defaultLayout: {
-      positions: tables.map(({ id, x, y, rotation }) => ({
-        id,
-        x,
-        y,
-        rotation,
-      })),
-      assemblies: [],
+      positions: tables.map(({ id, x, y, rotation }) => ({ id, x, y, rotation })),
+      assemblies: structuredClone(assemblies),
     },
     layoutDate: date,
     layoutTime: restaurantConfig.service.defaultView,
     serviceLayouts: {},
     tables,
-    assemblies: [],
+    assemblies,
     bookings,
-    room: createDefaultRoom(),
+    room,
     settings: {
       name: restaurantConfig.name,
-      clearance: 25,
+      clearance,
       duration: 90,
       reset: 15,
+      tableModule,
+      guestPassage: 50,
+      serviceAisle: 50,
     },
   };
 }
+
+const legacyOccupancy: Record<string, Pick<Booking, "name" | "guests" | "time" | "notes"> & { tableId: string }> = {
+  "demo-1": { name: "Giulia Bianchi", guests: 2, time: "19:00", notes: "", tableId: "T1" },
+  "demo-2": {
+    name: "Marco Rossi", guests: 4, time: "19:15",
+    notes: "Anniversario. Un piccolo pensiero a fine cena.", tableId: "T5",
+  },
+};
 
 /** Repair only the two unchanged, automatically seated examples from v1-v9. */
 export function migrateDemoOccupancy(state: AppState): AppState {
   if (state.demoOccupancyVersion === 1) return state;
   let changed = false;
   const bookings = state.bookings.map((b) => {
+    const original = Object.hasOwn(legacyOccupancy, b.id) ? legacyOccupancy[b.id] : undefined;
     if (
-      !["demo-1", "demo-2"].includes(b.id) ||
-      b.status !== "seated" ||
-      b.seatedAt !== undefined ||
-      b.endedAt !== undefined
-    )
-      return b;
-    const original = createDemo(b.date).bookings.find((o) => o.id === b.id)!;
-    const keys: Array<keyof Booking> = [
-      "name",
-      "guests",
-      "date",
-      "time",
-      "duration",
-      "reset",
-      "zone",
-      "notes",
-    ];
-    if (
-      keys.some((key) => b[key] !== original[key]) ||
-      JSON.stringify(b.tables) !== JSON.stringify(original.tables)
-    )
-      return b;
+      !original || b.status !== "seated" || b.seatedAt !== undefined ||
+      b.endedAt !== undefined || b.name !== original.name ||
+      b.guests !== original.guests || b.time !== original.time ||
+      b.notes !== original.notes || b.duration !== 90 || b.reset !== 15 ||
+      b.zone !== "any" || b.tables.length !== 1 || b.tables[0] !== original.tableId
+    ) return b;
     changed = true;
     return { ...b, status: "confirmed" as const };
   });

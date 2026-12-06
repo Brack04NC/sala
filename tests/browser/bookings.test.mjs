@@ -80,7 +80,7 @@ test("undo survives calendar navigation and restores the original booking", asyn
   const page = await openPage(t);
   await navigate(page, "Prenotazioni");
   const original = (await archive(page)).bookings.find(b => b.name === "Giulia Bianchi");
-  await page.getByRole("button", { name: /19:00 · Giulia Bianchi/ }).click();
+  await page.getByRole("button", { name: /19:00 · Giulia Bianchi/ }).first().click();
   await button(page, "Elimina prenotazione").click();
   await button(page, "Annulla eliminazione").waitFor();
   assert.equal((await archive(page)).bookings.some(b => b.id === original.id), false);
@@ -91,7 +91,7 @@ test("undo survives calendar navigation and restores the original booking", asyn
 });
 
 test("a retired table still has its completed booking in the daily calendar", async (t) => {
-  const page = await openPage(t);
+  const page = await openPage(t, { legacyDemo: true });
   await navigate(page, "Prenotazioni");
   const card = page.getByRole("button", { name: /19:30 · Sofia Moretti/ });
   await card.click();
@@ -119,7 +119,7 @@ async function recordMoment(page, guest, status, time) {
 }
 
 test("a late finish retains the next table assignment through reload and blocks early seating", async (t) => {
-  const page = await openPage(t);
+  const page = await openPage(t, { legacyDemo: true });
   // T6 has back-to-back bookings at 20:00, 21:15 and 22:30 in the demo.
   await recordMoment(page, "Luca Ferrari", "seated", "20:10");
   await recordMoment(page, "Luca Ferrari", "completed", "21:10");

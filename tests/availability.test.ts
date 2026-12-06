@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createDemo, migrateDemoOccupancy } from "../src/data";
+import { migrateDemoOccupancy } from "../src/data";
+import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
 import {
   applyProposal,
   effectiveTableIds,

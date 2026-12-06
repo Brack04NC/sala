@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createDemo } from "../src/data";
+import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
 import { applyProposal, optimize, saveBooking, stamp } from "../src/engine";
 import {
   bookingArchive,

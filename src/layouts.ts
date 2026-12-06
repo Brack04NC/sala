@@ -36,17 +36,26 @@ export function tablesForLayout(
   s: Pick<AppState, "tables">,
   layout: ServiceLayout,
 ): Table[] {
+  const positions = new Map(layout.positions.map((pose) => [pose.id, pose]));
+  const inventory = new Map(layout.inventory?.map((table) => [table.id, table]));
   return s.tables.map((t) => {
-    const p = layout.positions.find((p) => p.id === t.id);
+    const p = positions.get(t.id);
     if (!p) return { ...t };
+    const stored = inventory.get(t.id);
+    // The planner can swap sides without changing rotation. A saved footprint
+    // restores that orientation without reviving an obsolete table size.
+    const sameFootprint =
+      stored &&
+      ((stored.w === t.w && stored.h === t.h) ||
+        (stored.w === t.h && stored.h === t.w));
     const rotated = Math.abs(t.rotation - p.rotation) % 180 === 90;
     return {
       ...t,
       x: p.x,
       y: p.y,
       rotation: p.rotation,
-      w: rotated ? t.h : t.w,
-      h: rotated ? t.w : t.h,
+      w: sameFootprint ? stored.w : rotated ? t.h : t.w,
+      h: sameFootprint ? stored.h : rotated ? t.w : t.h,
     };
   });
 }
@@ -85,11 +94,26 @@ function releaseSnapshot(
   after: ServiceLayout,
 ): ServiceLayout & { inventory: Table[] } {
   const oldPositions = new Map(before.positions.map((p) => [p.id, p]));
+  const oldInventory = new Map(
+    before.inventory?.map((table) => [table.id, table]),
+  );
+  const newInventory = new Map(
+    after.inventory?.map((table) => [table.id, table]),
+  );
   const moved = new Map(
     after.positions
       .filter((p) => {
         const old = oldPositions.get(p.id);
-        return old && (p.x !== old.x || p.y !== old.y || p.rotation !== old.rotation);
+        const oldTable = oldInventory.get(p.id);
+        const newTable = newInventory.get(p.id);
+        return (
+          old &&
+          (p.x !== old.x ||
+            p.y !== old.y ||
+            p.rotation !== old.rotation ||
+            oldTable?.w !== newTable?.w ||
+            oldTable?.h !== newTable?.h)
+        );
       })
       .map((p) => [p.id, p]),
   );

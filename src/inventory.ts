@@ -1,4 +1,4 @@
-import type { AppState, Table, Zone } from "./types";
+import type { AppState, SeatProfile, Settings, Table, Zone } from "./types";
 import {
   interval,
   protectedRoomTables,
@@ -6,12 +6,59 @@ import {
   validateBookings,
   validateSavedLayouts,
 } from "./engine";
-import { validLayout } from "./geometry";
+import { SEAT_WIDTH, validLayout } from "./geometry";
 import { planRoomTables } from "./planner";
 import { roomOf } from "./room";
 import { refreshDefaultLayout } from "./layouts";
 
 export type TableSpecification = NonNullable<Table["specification"]>;
+const minimumTableModule = Math.ceil((SEAT_WIDTH * 3) / 2);
+export const tableModelMeasurements = [
+  { key: "tableModule", label: "Modulo del tavolo", min: minimumTableModule, max: 500 },
+  { key: "guestPassage", label: "Passaggio ospiti", min: 1, max: 5000 },
+  { key: "serviceAisle", label: "Corridoio di servizio", min: 1, max: 5000 },
+] as const;
+type TableModelSettings = Pick<
+  Settings,
+  (typeof tableModelMeasurements)[number]["key"]
+>;
+
+export function tableModelError(
+  settings: TableModelSettings,
+  required = false,
+) {
+  if (
+    !required &&
+    tableModelMeasurements.every(({ key }) => settings[key] === undefined)
+  )
+    return null;
+  for (const { key, label, min, max } of tableModelMeasurements) {
+    const value = settings[key];
+    if (value === undefined)
+      return "Configura modulo, passaggio ospiti e corridoio di servizio per usare i profili tavolo.";
+    if (!Number.isInteger(value) || value < min || value > max)
+      return `${label}: inserisci una misura intera tra ${min} e ${max} cm.`;
+  }
+  return null;
+}
+
+export const seatProfileLabels: Record<SeatProfile, string> = {
+  square4: "Quadrato · 4 posti",
+  rectangle6: "Rettangolare · 6 posti",
+};
+
+export function matchesTableProfile(
+  table: Pick<Table, "w" | "h" | "seats" | "seatProfile">,
+) {
+  const { w, h, seats, seatProfile } = table;
+  if (seatProfile === undefined) return true;
+  const shorter = Math.min(w, h);
+  if (!Number.isInteger(shorter) || shorter < minimumTableModule || shorter > 500)
+    return false;
+  if (seatProfile === "square4") return seats === 4 && w === h;
+  return seatProfile === "rectangle6" && seats === 6 && Math.max(w, h) === shorter * 2;
+}
+
 function specificationDimensions(spec: TableSpecification) {
   const seats = spec.seats ?? 2;
   return {
@@ -21,7 +68,20 @@ function specificationDimensions(spec: TableSpecification) {
   };
 }
 
-export function tableDimensions(spec: TableSpecification) {
+export function tableDimensions(
+  spec: TableSpecification,
+  settings: TableModelSettings = {},
+) {
+  if (spec.seatProfile) {
+    const issue = tableModelError(settings, true);
+    if (issue) throw Error(issue);
+    const module = settings.tableModule!;
+    if (spec.seatProfile === "square4")
+      return { seats: 4, w: module, h: module };
+    if (spec.seatProfile === "rectangle6")
+      return { seats: 6, w: 2 * module, h: module };
+    throw Error("Profilo tavolo non valido.");
+  }
   const { seats, w, h } = specificationDimensions(spec);
   if (!Number.isInteger(seats) || seats < 1 || seats > 24)
     throw Error(
@@ -41,6 +101,13 @@ export function tableDimensions(spec: TableSpecification) {
 const quarterTurn = (rotation: number) => Math.abs(rotation % 180) === 90;
 
 export function inventorySpecification(table: Table): TableSpecification {
+  if (table.seatProfile)
+    return {
+      seatProfile: table.seatProfile,
+      seats: table.seats,
+      width: Math.max(table.w, table.h),
+      height: Math.min(table.w, table.h),
+    };
   if (table.specification) return table.specification;
   const rotated = quarterTurn(table.rotation);
   return {
@@ -50,8 +117,14 @@ export function inventorySpecification(table: Table): TableSpecification {
   };
 }
 
-export function inventoryFootprint(spec: TableSpecification, table?: Table) {
-  const shape = tableDimensions(spec);
+export function inventoryFootprint(
+  spec: TableSpecification,
+  table?: Table,
+  settings?: TableModelSettings,
+) {
+  if (spec.seatProfile && table?.seatProfile === spec.seatProfile)
+    return { seats: table.seats, w: table.w, h: table.h };
+  const shape = tableDimensions(spec, settings);
   if (!table) return shape;
   const previous = specificationDimensions(inventorySpecification(table));
   const width = Math.round(previous.w),
@@ -131,8 +204,11 @@ export function addInventoryTable(
     throw Error("Questa versione supporta fino a 60 tavoli fisici.");
   const table: Table = {
     id: nextTableId(state),
-    ...tableDimensions(spec),
-    specification: { ...spec },
+    ...tableDimensions(spec, state.settings),
+    ...(spec.seatProfile ? { seatProfile: spec.seatProfile } : {}),
+    specification: spec.seatProfile
+      ? { seatProfile: spec.seatProfile }
+      : { ...spec },
     x: 100,
     y: 100,
     rotation: 0,
@@ -163,9 +239,12 @@ export function updateInventoryTable(
 ): AppState {
   const old = state.tables.find((t) => t.id === id);
   if (!old) throw Error("Tavolo non trovato.");
-  const shape = inventoryFootprint(spec, old),
+  const shape = inventoryFootprint(spec, old, state.settings),
     changed =
-      old.seats !== shape.seats || old.w !== shape.w || old.h !== shape.h;
+      old.seats !== shape.seats ||
+      old.w !== shape.w ||
+      old.h !== shape.h ||
+      old.seatProfile !== spec.seatProfile;
   const dependent =
     changed &&
     state.bookings.find(
@@ -185,7 +264,16 @@ export function updateInventoryTable(
     throw Error(
       "Separa la composizione prima di modificare misure e posti di questo tavolo.",
     );
-  const table = { ...old, ...shape, zone, specification: { ...spec } };
+  const { seatProfile: _oldProfile, ...unchanged } = old;
+  const table = {
+    ...unchanged,
+    ...shape,
+    zone,
+    ...(spec.seatProfile ? { seatProfile: spec.seatProfile } : {}),
+    specification: spec.seatProfile
+      ? { seatProfile: spec.seatProfile }
+      : { ...spec },
+  };
   const positioned = changed ? parkTable(state, table) : table;
   return check(
     {
@@ -282,7 +370,8 @@ export function applyInventoryDraft(
         old.y !== table.y ||
         old.w !== table.w ||
         old.h !== table.h ||
-        old.seats !== table.seats)
+        old.seats !== table.seats ||
+        old.seatProfile !== table.seatProfile)
     )
       throw Error("La bozza modifica un tavolo occupato o bloccato.");
   }
@@ -293,13 +382,28 @@ export function applyInventoryDraft(
       table.seats > 24 ||
       ![table.x, table.y, table.w, table.h].every(Number.isFinite) ||
       table.w < 30 ||
-      table.h < 30
+      table.h < 30 ||
+      !matchesTableProfile(table)
     )
       throw Error("Misure o capienza del tavolo non valide.");
+    if (!table.seatProfile) continue;
+    const old = state.tables.find((candidate) => candidate.id === table.id);
+    const expected =
+      old?.seatProfile === table.seatProfile
+        ? old
+        : tableDimensions({ seatProfile: table.seatProfile }, state.settings);
+    if (Math.min(table.w, table.h) !== Math.min(expected.w, expected.h))
+      throw Error("Le misure del tavolo non corrispondono al profilo selezionato.");
   }
   for (const old of state.tables) {
     const t = draft.tables.find((t) => t.id === old.id);
-    if (t && (t.seats !== old.seats || t.w !== old.w || t.h !== old.h))
+    if (
+      t &&
+      (t.seats !== old.seats ||
+        t.w !== old.w ||
+        t.h !== old.h ||
+        t.seatProfile !== old.seatProfile)
+    )
       updateInventoryTable(
         state,
         old.id,

@@ -58,18 +58,10 @@ export function saveBookingAndFocus(
     focus || fromDraft || statusChanged
       ? bookingContext(state, b)
       : selectServiceDate(state, date, time);
-  const recorded =
-    previous?.status === b.status
-      ? b.status === "completed"
-        ? previous.endedAt
-        : b.status === "seated"
-          ? previous.seatedAt
-          : undefined
-      : undefined;
   const next = saveBookingInput(
     context,
     b,
-    eventAt ?? recorded ?? stamp(date, time),
+    eventAt ?? (statusChanged ? stamp(date, time) : undefined),
   );
   return returnToView(next, previous, b.status, date, time);
 }

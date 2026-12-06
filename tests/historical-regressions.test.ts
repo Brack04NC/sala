@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { undoBookingDeletion } from "../src/bookingActions";
 import { saveBookingAndFocus } from "../src/bookingWorkflow";
-import { createDemo } from "../src/data";
+import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
 import { applyProposal, moveTable, optimize, saveBooking, saveRoomLayout, stamp } from "../src/engine";
 import {
   applyInventoryDraft,

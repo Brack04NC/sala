@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createDemo } from "../src/data";
+import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
 import {
   applyInventoryDraft,
   inventorySpecification,

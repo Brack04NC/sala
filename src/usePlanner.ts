@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AppState, Proposal } from "./types";
+import type { AppState, ProposalSearch } from "./types";
 import { session } from "./session";
 
 export function usePlanner(revision: number, date: string, time: number) {
@@ -7,7 +7,7 @@ export function usePlanner(revision: number, date: string, time: number) {
   current.current = { revision, date, time };
   const active = useRef<{
     worker: Worker;
-    finish: (proposal: Proposal | null) => void;
+    finish: (search: ProposalSearch | null) => void;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const cancel = useCallback(() => {
@@ -26,10 +26,12 @@ export function usePlanner(revision: number, date: string, time: number) {
       state: AppState,
       targetDate: string,
       targetTime: number,
-    ): Promise<Proposal | null> => {
+      targetBookingId?: string,
+    ): Promise<ProposalSearch | null> => {
       cancel();
       session.assert();
       const generation = session.generation;
+      const view = current.current;
       const worker = new Worker(
         new URL("./planner.worker.ts", import.meta.url),
         { type: "module" },
@@ -55,15 +57,15 @@ export function usePlanner(revision: number, date: string, time: number) {
           if (
             !session.active ||
             session.generation !== generation ||
-            c.revision !== state.revision ||
-            c.date !== targetDate ||
-            c.time !== targetTime
+            c.revision !== (targetBookingId ? view.revision : state.revision) ||
+            c.date !== (targetBookingId ? view.date : targetDate) ||
+            c.time !== (targetBookingId ? view.time : targetTime)
           ) {
             resolve(null);
             return;
           }
           if (event.data.error) reject(Error(event.data.error));
-          else resolve(event.data.proposal);
+          else resolve(event.data.search);
         };
         worker.onerror = fail;
         worker.onmessageerror = fail;
@@ -73,6 +75,7 @@ export function usePlanner(revision: number, date: string, time: number) {
             state,
             date: targetDate,
             time: targetTime,
+            targetBookingId,
           });
         } catch {
           fail();

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type {
   AppState,
+  AssemblySnapshot,
   Booking,
   BookingSnapshot,
   HistoryEntry,
@@ -21,7 +22,7 @@ import type { ArchiveFilter } from "./operations";
 import { downloadCsv } from "./reporting";
 import { localDate } from "./engine";
 import { LayoutArchive } from "./LayoutArchive";
-import { timeZone } from "./time";
+import { formatInstant, timeZone } from "./time";
 
 const unique = (values: string[]) => [...new Set(values)].join(", ");
 export const snapshotLabels = (r: ResourceSnapshot[]) => ({
@@ -196,7 +197,39 @@ export function ArchiveFilters({
     </div>
   );
 }
-function Snapshot({ value }: { value: BookingSnapshot }) {
+function AssemblyDetails({ assembly }: { assembly: AssemblySnapshot }) {
+  const sides = {
+    north: "in alto",
+    east: "a destra",
+    south: "in basso",
+    west: "a sinistra",
+  } as const;
+  return (
+    <div className="assembly-snapshot">
+      <p>
+        <strong>{assembly.label}</strong> · {assembly.capacity} posti effettivi
+      </p>
+      <ul>
+        {assembly.tables.map((table) => {
+          const slots = assembly.seatSlots.filter((seat) => seat.tableId === table.id);
+          const placement = Object.entries(sides).flatMap(([side, label]) => {
+            const count = slots.filter((seat) => seat.side === side).length;
+            return count ? [`${count} ${label}`] : [];
+          });
+          return (
+            <li key={table.id}>
+              {table.id} · {table.w} × {table.h} cm · {table.rotation}° ·{" "}
+              {slots.length} {slots.length === 1 ? "seduta" : "sedute"}
+              {placement.length > 0 && ` (${placement.join(", ")})`}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+export function BookingSnapshotDetails({ value }: { value: BookingSnapshot }) {
   const b = value.booking,
     labels = snapshotLabels(value.resources);
   return (
@@ -205,12 +238,51 @@ function Snapshot({ value }: { value: BookingSnapshot }) {
         {b.date} · {b.time} · {b.guests} persone
       </strong>
       <p>
-        {STATUS[b.status]} · {labels.tables || "Da assegnare"}
+        {STATUS[b.status]} · {labels.tables || b.tables.join(", ") || "Da assegnare"}
       </p>
       <p>
         {labels.zones || "Senza zona"} · {labels.waiters || "Non assegnato"}
       </p>
+      {b.seatedAt !== undefined && Number.isFinite(new Date(b.seatedAt).getTime()) && (
+        <p>Accomodamento · {formatInstant(b.seatedAt)}</p>
+      )}
+      {b.endedAt !== undefined && Number.isFinite(new Date(b.endedAt).getTime()) && (
+        <p>Conclusione · {formatInstant(b.endedAt)}</p>
+      )}
+      {value.assemblies?.map((assembly) => (
+        <AssemblyDetails key={assembly.id} assembly={assembly} />
+      ))}
       {b.notes && <p>{b.notes}</p>}
+    </div>
+  );
+}
+
+export function BookingHistoryTimeline({ events }: { events: HistoryEntry[] }) {
+  return (
+    <div className="history-timeline">
+      {events.map((event) => (
+        <div key={event.id} className="history-timeline-item">
+          <span className="timeline-dot" />
+          <div>
+            <strong>{ACTIONS[event.action]}</strong>
+            <small>{recorded(event.at)}</small>
+            <div className="history-snapshots">
+              {event.before && (
+                <div>
+                  <span>Prima</span>
+                  <BookingSnapshotDetails value={event.before} />
+                </div>
+              )}
+              {event.after && (
+                <div>
+                  <span>{event.action === "imported" ? "Stato disponibile" : "Dopo"}</span>
+                  <BookingSnapshotDetails value={event.after} />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -479,37 +551,7 @@ export function HistoryPage({
                         </td>
                       </>
                     }
-                    detail={
-                      <div className="history-timeline">
-                        {events.map((e) => (
-                          <div key={e.id} className="history-timeline-item">
-                            <span className="timeline-dot" />
-                            <div>
-                              <strong>{ACTIONS[e.action]}</strong>
-                              <small>{recorded(e.at)}</small>
-                              <div className="history-snapshots">
-                                {e.before && (
-                                  <div>
-                                    <span>Prima</span>
-                                    <Snapshot value={e.before} />
-                                  </div>
-                                )}
-                                {e.after && (
-                                  <div>
-                                    <span>
-                                      {e.action === "imported"
-                                        ? "Stato disponibile"
-                                        : "Dopo"}
-                                    </span>
-                                    <Snapshot value={e.after} />
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    }
+                    detail={<BookingHistoryTimeline events={events} />}
                   />
                 );
               })}

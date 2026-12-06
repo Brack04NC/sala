@@ -33,6 +33,8 @@ export interface RoomPlan {
   h: number;
   elements: RoomElement[];
 }
+export type SeatProfile = "square4" | "rectangle6";
+export type AssemblySeating = "long-sides" | "long-sides-with-head";
 export interface Table extends Rect {
   id: string;
   seats: number;
@@ -42,13 +44,20 @@ export interface Table extends Rect {
   serviceZoneId?: string;
   waiterId?: string | null;
   manualMoveAllowed?: boolean;
-  specification?: { seats?: number; width?: number; height?: number };
+  seatProfile?: SeatProfile;
+  specification?: {
+    seats?: number;
+    width?: number;
+    height?: number;
+    seatProfile?: SeatProfile;
+  };
 }
 export interface Assembly {
   id: string;
   tableIds: string[];
   capacity: number;
   label: string;
+  seating?: Record<string, AssemblySeating>;
 }
 export interface TablePose {
   id: string;
@@ -91,6 +100,9 @@ export interface Settings {
   duration: number;
   reset: number;
   zoneStripes?: Partial<Record<Zone, string>>;
+  tableModule?: number;
+  guestPassage?: number;
+  serviceAisle?: number;
 }
 export interface AppState {
   schema: 1;
@@ -147,6 +159,16 @@ export interface ResourceSnapshot {
 export interface BookingSnapshot {
   booking: Booking;
   resources: ResourceSnapshot[];
+  assemblies?: AssemblySnapshot[];
+}
+export interface AssemblySnapshot extends Assembly {
+  tables: Array<Pick<Table, "id" | "x" | "y" | "w" | "h" | "seats" | "rotation">>;
+  seatSlots: Array<{
+    tableId: string;
+    x: number;
+    y: number;
+    side: WallSide;
+  }>;
 }
 export interface HistoryEntry {
   id: string;
@@ -174,6 +196,23 @@ export interface Proposal {
   manualMoved?: string[];
   diagnostics?: Record<string, string>;
   elapsedMs?: number;
+  comparison?: ProposalComparison;
+}
+export interface ProposalComparison {
+  shape?: string;
+  usableSeats: number;
+  guests: number;
+  movedTables: number;
+  availableTables: number;
+  availableTableIds?: string[];
+  minimumPassage?: number;
+  footprintArea?: number;
+  benefit?: string;
+}
+export interface ProposalSearch {
+  proposals: Proposal[];
+  fallback: Proposal;
+  exhausted: boolean;
 }
 export const STATUS: Record<Status, string> = {
   pending: "Da assegnare",

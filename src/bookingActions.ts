@@ -108,6 +108,19 @@ function applyBookingStatus(
     delete b.resizeFrom;
     delete b.assignmentPaused;
     const actual = status === "seated" || status === "completed";
+    const blockingAtSeating = (tables: string[]) => {
+      if (status !== "seated") return undefined;
+      const ids = effectiveTableIds(tables, state.assemblies);
+      return state.bookings.find(
+        (other) =>
+          other.id !== id &&
+          other.status !== "cancelled" &&
+          other.status !== "pending" &&
+          bookingTableIds(state, other).some((t) => ids.includes(t)) &&
+          interval(other)[0] <= now &&
+          interval(other)[1] > now,
+      );
+    };
     const needsAssignment =
       !old ||
       old.status === "pending" ||
@@ -125,9 +138,15 @@ function applyBookingStatus(
             state.bookings,
             state.assemblies,
             state,
-          )
+          ) ||
+          blockingAtSeating(b.tables)
         ) {
-          const assignment = findAssignment(state, request);
+          const assignment = findAssignment(
+            state,
+            request,
+            state.bookings,
+            (ids) => !blockingAtSeating(ids),
+          );
           if (!assignment)
             throw Error(
               "Non ci sono tavoli disponibili per registrare questo servizio. Salva la richiesta Da assegnare per preparare un allestimento.",
@@ -148,22 +167,11 @@ function applyBookingStatus(
         b.tables = [...assigned.tables];
       }
     }
-    if (status === "seated") {
-      const ids = effectiveTableIds(b.tables, state.assemblies);
-      const blocking = state.bookings.find(
-        (other) =>
-          other.id !== id &&
-          other.status !== "cancelled" &&
-          other.status !== "pending" &&
-          bookingTableIds(state, other).some((t) => ids.includes(t)) &&
-          interval(other)[0] <= now &&
-          interval(other)[1] > now,
+    const blocking = blockingAtSeating(b.tables);
+    if (blocking)
+      throw Error(
+        `Il tavolo è ancora impegnato da ${blocking.name}. Concludi il servizio o riassegna la prenotazione.`,
       );
-      if (blocking)
-        throw Error(
-          `Il tavolo è ancora impegnato da ${blocking.name}. Concludi il servizio o riassegna la prenotazione.`,
-        );
-    }
   }
   const resetMovement =
     status === "seated"
@@ -184,7 +192,7 @@ function applyBookingStatus(
 export function saveBookingInput(
   state: AppState,
   input: Booking,
-  now: number,
+  now?: number,
 ): AppState {
   const old = state.bookings.find((b) => b.id === input.id);
   if (
@@ -199,7 +207,12 @@ export function saveBookingInput(
     );
   if (!old || old.status !== input.status) {
     if (!old && input.status === "pending") return saveBooking(state, input, now);
-    const candidate = applyBookingStatus(state, input, now, old);
+    const candidate = applyBookingStatus(
+      state,
+      input,
+      now ?? stamp(input.date, input.time),
+      old,
+    );
     if (
       old?.status === "pending" &&
       input.status === "confirmed" &&
@@ -219,6 +232,7 @@ export function saveBookingInput(
           : undefined;
     if (
       eventField &&
+      now !== undefined &&
       (!Number.isFinite(now) ||
         now <
           (eventField === "endedAt"
@@ -233,7 +247,7 @@ export function saveBookingInput(
       name: input.name,
       notes: input.notes,
       zone: input.zone,
-      ...(eventField ? { [eventField]: now } : {}),
+      ...(eventField && now !== undefined ? { [eventField]: now } : {}),
     };
     const next = {
       ...state,

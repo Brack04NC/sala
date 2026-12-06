@@ -6,7 +6,7 @@ import {
   saveBookingAndFocus,
 } from "../src/bookingWorkflow";
 import { calendarEvents } from "../src/calendar";
-import { createDemo } from "../src/data";
+import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
 import {
   applyProposal,
   bookingDelay,

@@ -1,14 +1,25 @@
-import { captureLayout } from "./layouts";
+import { captureLayout, tablesForLayout } from "./layouts";
 import type {
   AppState,
   Assembly,
   Booking,
   Proposal,
+  ProposalComparison,
+  ProposalSearch,
   RoomPlan,
+  ServiceLayout,
   Table,
 } from "./types";
-import { bounds, validLayout } from "./geometry";
-import { planJoin, planRoomTables, planSeparate } from "./planner";
+import { assessCirculation } from "./circulation";
+import { bounds, configureSeating, validLayout } from "./geometry";
+import {
+  joinedSeatUpperBound,
+  planJoin,
+  planRoomTables,
+  planSeparate,
+  type JoinedLayout,
+  type JoinSearchReport,
+} from "./planner";
 import { roomOf, validateRoom } from "./room";
 import { layoutAt, nextLayoutTime, saveTimedLayout } from "./timeline";
 import { restaurantConfig } from "./restaurant.config";
@@ -151,11 +162,32 @@ export function resourceFree(
       overlaps(b, booking),
   );
 }
-export function findAssignment(s: AppState, b: Booking, bookings = s.bookings) {
+export function findAssignment(
+  s: AppState,
+  b: Booking,
+  bookings = s.bookings,
+  eligible?: (ids: string[]) => boolean,
+) {
+  return fittingAssignments(s, b, bookings, eligible)[0];
+}
+function fittingAssignments(
+  s: AppState,
+  b: Booking,
+  bookings = s.bookings,
+  eligible?: (ids: string[]) => boolean,
+  checkCirculation = true,
+) {
+  if (checkCirculation && validateOperationalCirculation(s)) return [];
+  const seats = s.tables.some((table) => table.seatProfile)
+    ? configureSeating(s.tables, s.assemblies, roomOf(s), s.settings.clearance)
+    : undefined;
   return options(s.tables, s.assemblies)
     .filter(
       (o) =>
         o.capacity >= b.guests &&
+        (!seats ||
+          o.tableIds.reduce((total, id) => total + (seats[id]?.length ?? 0), 0) >= b.guests) &&
+        (!eligible || eligible(o.tableIds)) &&
         resourceFree(o.tableIds, b, bookings, s.assemblies, s) &&
         !validateBookingTimeline(s, {
           ...b,
@@ -175,7 +207,7 @@ export function findAssignment(s: AppState, b: Booking, bookings = s.bookings) {
         a.tableIds.length - c.tableIds.length ||
         a.id.localeCompare(c.id, undefined, { numeric: true })
       );
-    })[0];
+    });
 }
 export function assignmentCapacity(s: AppState, ids: string[]): number {
   if (
@@ -188,13 +220,39 @@ export function assignmentCapacity(s: AppState, ids: string[]): number {
     ids.every((id) => g.tableIds.includes(id)),
   );
   if (assembly) {
+    const usesHead = ids.some((id) => assembly.seating?.[id] === "long-sides-with-head");
+    const resolved = usesHead
+      ? configureSeating(s.tables, s.assemblies, roomOf(s), s.settings.clearance)
+      : undefined;
     const seats = ids.reduce(
-      (sum, id) => sum + s.tables.find((t) => t.id === id)!.seats,
+      (sum, id) => {
+        const table = s.tables.find((t) => t.id === id)!;
+        const max =
+          table.seatProfile === "rectangle6" &&
+          assembly.seating?.[id] === "long-sides-with-head"
+            ? 7
+            : table.seats;
+        return sum + (resolved ? Math.min(resolved[id]?.length ?? 0, max) : max);
+      },
       0,
     );
     return Math.min(seats, assembly.capacity);
   }
   return ids.length === 1 ? s.tables.find((t) => t.id === ids[0])!.seats : 0;
+}
+function assignmentCapacityForLayout(
+  s: AppState,
+  ids: string[],
+  layout: ServiceLayout,
+): number {
+  const usesHead = layout.assemblies.some(
+    (g) => ids.some((id) => g.seating?.[id] === "long-sides-with-head"),
+  );
+  return assignmentCapacity({
+    ...s,
+    assemblies: layout.assemblies,
+    ...(usesHead ? { tables: tablesForLayout(s, layout), room: layout.room ?? s.room } : {}),
+  }, ids);
 }
 /** An overrun can delay a later planned turn without invalidating its booking.
  * New assignments still use resourceFree, which includes the actual release.
@@ -276,7 +334,7 @@ export function validateBookingTimeline(
     (f) => f.from > start && stamp(date, f.from) < end,
   )) {
     if (
-      assignmentCapacity({ ...s, assemblies: frame.assemblies }, b.tables) <
+      assignmentCapacityForLayout(s, b.tables, frame) <
         b.guests ||
       JSON.stringify(effectiveTableIds(b.tables, frame.assemblies).sort()) !==
         JSON.stringify(ids)
@@ -320,12 +378,17 @@ export function validateBookings(
       continue;
     const timelineError = validateBookingTimeline(s, b);
     if (timelineError) return timelineError;
-    if (
-      assignmentCapacity(
-        { ...s, assemblies: bookingAssemblies(s, b) },
-        b.tables,
-      ) < b.guests
-    )
+    const usesCurrent = bookingUsesCurrentLayout(s, b);
+    const layout = usesCurrent
+      ? undefined
+      : layoutAt(s, bookingServiceDate(b), bookingMinute(b));
+    const capacity = layout
+      ? assignmentCapacityForLayout(s, b.tables, layout)
+      : assignmentCapacity(
+          usesCurrent ? s : { ...s, assemblies: [] },
+          b.tables,
+        );
+    if (capacity < b.guests)
       return `La composizione non è adatta alla prenotazione ${b.name}.`;
     const ids = bookingTableIds(s, b);
     if (
@@ -347,11 +410,15 @@ function smallerInventoryExists(
   capacity: number,
 ): boolean {
   const reachable = new Set([0]);
-  for (const table of s.tables.filter(
+  const available = s.tables.filter(
     (t) => !t.locked && resourceFree([t.id], b, s.bookings, s.assemblies, s),
-  )) {
-    for (const size of [...reachable])
+  );
+  for (const table of available) {
+    const possible = available.length > 1 ? joinedSeatUpperBound(table) : table.seats;
+    for (const size of [...reachable]) {
       if (size + table.seats < capacity) reachable.add(size + table.seats);
+      if (size + possible < capacity) reachable.add(size + possible);
+    }
   }
   return [...reachable].some((size) => size >= b.guests && size < capacity);
 }
@@ -360,7 +427,7 @@ function bestFitPlan(state: AppState, b: Booking, date: string, time: number) {
     limit = current?.capacity ?? Infinity;
   if (limit <= b.guests) return null;
   const now = stamp(date, time),
-    protectedIds = protectedRoomTables(state, date, time);
+    protectedIds = protectedAutomaticTables(state, date, time);
   const validate = (s: AppState) => validateBookings(s, now);
   let base: AppState = state;
   const operations: string[] = [],
@@ -437,10 +504,63 @@ function bestFitPlan(state: AppState, b: Booking, date: string, time: number) {
     operations,
   };
 }
+
+function releaseResizeAssemblies(
+  initial: AppState,
+  booking: Booking,
+  date: string,
+  time: number,
+  deadline?: number,
+) {
+  let state = initial;
+  const affected = new Set<string>();
+  const released = new Set<string>();
+  const operations: string[] = [];
+  let failed = false;
+  const now = stamp(date, time);
+  const groups = booking.resizeFrom?.length
+    ? state.assemblies.filter((g) =>
+        g.tableIds.some((id) => booking.resizeFrom!.includes(id)))
+    : [];
+  for (const group of groups) {
+    const needed = state.bookings.some((b) =>
+      b.id !== booking.id &&
+      b.status !== "cancelled" &&
+      b.status !== "completed" &&
+      interval(b)[1] > now &&
+      bookingServiceDate(b) === date &&
+      b.tables.length > 1 &&
+      b.tables.some((id) => group.tableIds.includes(id)),
+    );
+    const inUse = group.tableIds.some((id) => automaticHold(state, id, date, time));
+    if (needed || inUse) {
+      operations.push(`Conserva ${group.label}: ${needed
+        ? "serve anche ad altre prenotazioni"
+        : "è impegnata nel servizio o nel riassetto"}. Cerca una nuova assegnazione per ${booking.name}.`);
+      continue;
+    }
+    const protectedIds = new Set(state.tables
+      .filter((t) => t.locked || tableState(t.id, state, date, time) !== "free")
+      .map((t) => t.id));
+    const separated = planSeparate(state, group, protectedIds, deadline);
+    if (!separated || validateOperationalCirculation({ ...state, ...separated })) {
+      failed = true;
+      operations.push(`Conserva ${group.label}: non è stata trovata una separazione valida con i tavoli bloccati e gli ingombri attuali. Libera spazio per completare la riduzione.`);
+      continue;
+    }
+    state = { ...state, tables: separated.tables, assemblies: separated.assemblies };
+    separated.affected.forEach((id) => affected.add(id));
+    group.tableIds.forEach((id) => released.add(id));
+    operations.push(`Ridimensiona la sala per ${booking.name} (${booking.guests} persone): separa ${group.label} e riposiziona i tavoli non più necessari, rispettando sedute e passaggi.`);
+  }
+  return { state, affected, released, operations, failed };
+}
+
 export function optimize(
   state: AppState,
   date: string,
   viewTime: number,
+  targetBookingId?: string,
 ): Proposal {
   const started = performance.now(),
     diagnostics: Record<string, string> = {};
@@ -459,6 +579,7 @@ export function optimize(
       (b) =>
         bookingServiceDate(b) === date &&
         b.status === "pending" &&
+        (targetBookingId === undefined || b.id === targetBookingId) &&
         (!s.serviceTimeline || bookingUsesCurrentLayout(s, b)),
     )
     .sort(
@@ -468,58 +589,19 @@ export function optimize(
         a.id.localeCompare(b.id),
     );
   for (const booking of pending) {
-    let releaseFailed = false;
-    const released = new Set<string>();
-    if (booking.resizeFrom?.length) {
-      const groups = s.assemblies.filter((g) =>
-        g.tableIds.some((id) => booking.resizeFrom!.includes(id)),
-      );
-      for (const group of groups) {
-        const needed = s.bookings.some(
-          (b) =>
-            b.id !== booking.id &&
-            b.status !== "cancelled" &&
-            b.status !== "completed" &&
-            interval(b)[1] > now &&
-            bookingServiceDate(b) === date &&
-            b.tables.length > 1 &&
-            b.tables.some((id) => group.tableIds.includes(id)),
-        );
-        const occupied = group.tableIds.some(
-          (id) => tableState(id, s, date, viewTime) === "occupied",
-        );
-        const protectedIds = new Set(
-          s.tables
-            .filter(
-              (t) => t.locked || tableState(t.id, s, date, viewTime) !== "free",
-            )
-            .map((t) => t.id),
-        );
-        const separated =
-          !needed && !occupied ? planSeparate(s, group, protectedIds) : null;
-        if (separated) {
-          s.tables = separated.tables;
-          s.assemblies = separated.assemblies;
-          separated.affected.forEach((id) => moved.add(id));
-          group.tableIds.forEach((id) => released.add(id));
-          operations.push(
-            `Ridimensiona la sala per ${booking.name} (${booking.guests} persone): separa ${group.label} e riposiziona i tavoli non più necessari, rispettando sedute e passaggi.`,
-          );
-        } else {
-          if (!needed && !occupied) releaseFailed = true;
-          operations.push(
-            `Conserva ${group.label}: ${needed ? "serve anche ad altre prenotazioni" : occupied ? "è attualmente occupata" : "non è stata trovata una separazione valida con i tavoli bloccati e gli ingombri attuali"}. ${releaseFailed ? "Libera spazio per completare la riduzione." : `Cerca una nuova assegnazione per ${booking.name}.`}`,
-          );
-        }
-      }
-    }
-    if (releaseFailed) {
+    const resize = releaseResizeAssemblies(s, booking, date, viewTime);
+    s.tables = resize.state.tables;
+    s.assemblies = resize.state.assemblies;
+    resize.affected.forEach((id) => moved.add(id));
+    operations.push(...resize.operations);
+    const released = resize.released;
+    if (resize.failed) {
       unresolved.push(booking.id);
       booking.issue =
         "Riduzione salvata in attesa. Serve spazio per separare e riposizionare tutti i tavoli in eccesso; modifica la disposizione e ricalcola.";
       continue;
     }
-    const searchReport = { exhausted: false };
+    const searchReport: JoinSearchReport = { exhausted: false };
     let assignment = findAssignment(s, booking);
     if (
       assignment &&
@@ -541,7 +623,7 @@ export function optimize(
         assignment.capacity > booking.guests &&
         assignment.tableIds.some((id) => booking.resizeFrom!.includes(id)))
     ) {
-      const protectedIds = protectedRoomTables(s, date, viewTime);
+      const protectedIds = protectedAutomaticTables(s, date, viewTime);
       const movable = new Set(
         s.tables
           .filter(
@@ -622,17 +704,22 @@ export function optimize(
         );
     } else {
       unresolved.push(booking.id);
-      const total = s.tables.reduce((n, t) => n + t.seats, 0),
-        free = s.tables
-          .filter((t) =>
-            resourceFree([t.id], booking, s.bookings, s.assemblies, s),
-          )
-          .reduce((n, t) => n + t.seats, 0);
+      const upperBound = (tables: Table[]) => tables.reduce(
+        (sum, table) =>
+          sum + (tables.length > 1 ? joinedSeatUpperBound(table) : table.seats),
+        0,
+      );
+      const total = upperBound(s.tables);
+      const free = upperBound(s.tables.filter((t) =>
+        resourceFree([t.id], booking, s.bookings, s.assemblies, s),
+      ));
       const reason =
         total < booking.guests
           ? "Capienza totale insufficiente: la richiesta supera i posti fisici della sala."
           : free < booking.guests
             ? "Risorse impegnate: i posti liberi nell’intervallo, compreso il riassetto, non bastano."
+            : searchReport.circulationError
+              ? `Nessuna proposta ha rispettato i percorsi richiesti. ${searchReport.circulationError}`
             : searchReport.exhausted
               ? "Budget di ricerca esaurito senza soluzione. Non dimostra che la configurazione sia impossibile: modifica i vincoli o riprova."
               : s.tables.some((t) => t.locked)
@@ -657,6 +744,473 @@ export function optimize(
     unresolved,
   };
 }
+
+interface PartialArrangement {
+  state: AppState;
+  assigned: string[];
+  minimumPassage?: number;
+  shape?: string;
+}
+
+function movedTables(before: Map<string, Table>, after: Table[]): string[] {
+  return after.filter((t) => {
+    const old = before.get(t.id);
+    return old && (
+      t.x !== old.x || t.y !== old.y || t.rotation !== old.rotation ||
+      t.w !== old.w || t.h !== old.h
+    );
+  }).map((t) => t.id);
+}
+const groupMembers = (g: Assembly) => JSON.stringify([...g.tableIds].sort());
+
+function assemblyWork(before: Assembly[], after: Assembly[]) {
+  const removed = before.filter((g) => !after.some((next) => groupMembers(next) === groupMembers(g)));
+  const added = after.filter((g) => !before.some((old) => groupMembers(old) === groupMembers(g)));
+  const reseated = after.flatMap((g) => {
+    const old = before.find((item) => groupMembers(item) === groupMembers(g));
+    return old?.tableIds.filter((id) => old.seating?.[id] !== g.seating?.[id]) ?? [];
+  });
+  return {
+    affected: [...removed.flatMap((g) => g.tableIds), ...added.flatMap((g) => g.tableIds), ...reseated],
+    operations: [
+      ...removed.map((g) => `Separa la composizione ${g.label}.`),
+      ...added.map((g) => `Unisci ${g.label} in una composizione da ${g.capacity} posti.`),
+      ...(reseated.length ? [`Modifica le sedute per ${reseated.join(", ")}.`] : []),
+    ],
+  };
+}
+
+function arrangementShape(tables: Table[]): string {
+  if (tables.length <= 1) return "Tavolo singolo";
+  if (tables.every((t) => t.x === tables[0].x) || tables.every((t) => t.y === tables[0].y))
+    return "Linea";
+  const box = bounds(tables);
+  if (Math.abs(tables.reduce((area, t) => area + t.w * t.h, 0) - box.w * box.h) < 0.1)
+    return "Blocco";
+  const branches = (axis: "x" | "y", length: "w" | "h", cross: "x" | "y", depth: "w" | "h") => {
+    const bands = [...new Set(tables.flatMap((t) => [t[axis], t[axis] + t[length]]))]
+      .sort((a, b) => a - b);
+    return Math.max(...bands.slice(1).map((edge, index) => {
+      const sample = (edge + bands[index]) / 2;
+      const segments = tables
+        .filter((t) => t[axis] < sample && t[axis] + t[length] > sample)
+        .sort((a, b) => a[cross] - b[cross]);
+      let end = -Infinity;
+      let count = 0;
+      for (const t of segments) {
+        if (t[cross] > end + 0.01) count++;
+        end = Math.max(end, t[cross] + t[depth]);
+      }
+      return count;
+    }));
+  };
+  const count = Math.max(branches("x", "w", "y", "h"), branches("y", "h", "x", "w"));
+  const acrossWidth = [box.y + 0.01, box.y + box.h - 0.01].some((y) =>
+    tables.filter((t) => t.y <= y && t.y + t.h >= y).reduce((n, t) => n + t.w, 0) >= box.w - 0.01);
+  const acrossDepth = [box.x + 0.01, box.x + box.w - 0.01].some((x) =>
+    tables.filter((t) => t.x <= x && t.x + t.w >= x).reduce((n, t) => n + t.h, 0) >= box.h - 0.01);
+  if ((acrossWidth || acrossDepth) && count > 1) return count === 3 ? "E" : count === 2 ? "U" : "Tavolata";
+  return acrossWidth && acrossDepth ? "L" : "Tavolata";
+}
+
+function assignmentIdentity(s: AppState, ids: string[]) {
+  return s.bookings
+    .filter((b) => ids.includes(b.id))
+    .map((b) => [b.id, [...b.tables].sort()])
+    .sort(([a], [b]) => String(a).localeCompare(String(b)));
+}
+
+function layoutIdentity(s: AppState) {
+  return JSON.stringify(s.tables.map((t) => {
+    const group = s.assemblies.find((g) => g.tableIds.includes(t.id));
+    return [
+      t.x, t.y, t.w, t.h, t.seats, t.seatProfile ?? "", t.seatProfile ? "" : t.rotation,
+      group?.tableIds.length ?? 1, group?.seating?.[t.id] ?? "",
+    ].join(",");
+  }).sort());
+}
+function physicalIdentity(s: AppState) {
+  return JSON.stringify(s.tables.map((t) => [
+    t.x, t.y, t.w, t.h, t.seats, t.seatProfile ?? "",
+    !t.seatProfile && t.w === t.h ? t.rotation : "",
+  ].join(",")).sort());
+}
+
+function alternativeOptions(
+  initial: PartialArrangement,
+  request: Booking,
+  date: string,
+  time: number,
+  deadline: number,
+  report: JoinSearchReport,
+  targeted: boolean,
+): PartialArrangement[] {
+  const resize = releaseResizeAssemblies(initial.state, request, date, time, deadline);
+  if (resize.failed) {
+    report.configurationError = "Serve spazio per separare i tavoli in eccesso e completare la riduzione.";
+    report.exhausted ||= Date.now() >= deadline;
+    return [];
+  }
+  const s = resize.state;
+  const options: PartialArrangement[] = [];
+  const add = (
+    tables: Table[],
+    assemblies: Assembly[],
+    ids: string[],
+    minimumPassage?: number,
+    shape?: string,
+  ) => {
+    const next = {
+      ...s,
+      tables,
+      assemblies,
+      bookings: s.bookings.map((b): Booking => b.id === request.id ? {
+        ...b,
+        status: request.status === "arrived" ? "arrived" : "confirmed",
+        tables: [...ids],
+        issue: undefined,
+        resizeFrom: undefined,
+        assignmentPaused: undefined,
+      } : b),
+    };
+    if (validateBookings(next, -Infinity)) return;
+    options.push({ state: next, assigned: [...initial.assigned, request.id], minimumPassage, shape });
+  };
+  const geometryError = validLayout(s.tables, s.assemblies, s.settings.clearance, roomOf(s));
+  const originalRoutes = geometryError ? undefined : operationalCirculation(s);
+  if (!geometryError && !originalRoutes?.error) {
+    const eligible = targeted
+      ? (ids: string[]) => ids.every((id) =>
+          !s.tables.find((t) => t.id === id)?.locked &&
+          tableState(id, s, date, time) === "free")
+      : undefined;
+    const direct = fittingAssignments(s, request, s.bookings, eligible, false);
+    for (const option of direct.slice(0, targeted ? 8 : 5))
+      add(s.tables, s.assemblies, option.tableIds, originalRoutes?.minimumWidth);
+    if (direct.length > (targeted ? 8 : 5)) report.exhausted = true;
+  } else if (originalRoutes?.error) report.circulationError = originalRoutes.error;
+  if (Date.now() >= deadline) {
+    report.exhausted = true;
+    return options;
+  }
+
+  const protectedIds = protectedAutomaticTables(s, date, time);
+  const movable = new Set(s.tables.filter((t) =>
+    !protectedIds.has(t.id) &&
+    (!targeted || tableState(t.id, s, date, time) === "free") &&
+    resourceFree([t.id], request, s.bookings, s.assemblies, s),
+  ).map((t) => t.id));
+
+  // Shifting a prepared unit can improve the passage without requiring a new
+  // contact pattern or releasing furniture already promised to another party.
+  const prepared = targeted && s.assemblies.find((g) =>
+    request.tables.length > 1 && request.tables.every((id) => g.tableIds.includes(id)),
+  );
+  if (prepared && prepared.tableIds.every((id) => movable.has(id))) {
+    if (prepared.capacity > request.guests && prepared.seating) {
+      let fitted = prepared;
+      let minimumPassage = originalRoutes?.minimumWidth;
+      const modes = Object.entries(prepared.seating)
+        .filter(([, mode]) => mode === "long-sides")
+        .map(([id]) => id)
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      for (const id of modes) {
+        if (Date.now() >= deadline) break;
+        const seating = { ...fitted.seating };
+        delete seating[id];
+        const candidate = { ...fitted, seating };
+        const groups = s.assemblies.map((g) => g.id === fitted.id ? candidate : g);
+        const seats = configureSeating(s.tables, groups, roomOf(s), s.settings.clearance);
+        candidate.capacity = candidate.tableIds.reduce((sum, member) => sum + seats[member].length, 0);
+        if (candidate.capacity < request.guests || candidate.capacity >= fitted.capacity ||
+            validLayout(s.tables, groups, s.settings.clearance, roomOf(s))) continue;
+        const routes = operationalCirculation({ ...s, assemblies: groups });
+        if (routes?.error) continue;
+        fitted = candidate;
+        minimumPassage = routes?.minimumWidth;
+      }
+      if (fitted !== prepared)
+        add(s.tables, s.assemblies.map((g) => g.id === fitted.id ? fitted : g), fitted.tableIds, minimumPassage);
+    }
+    const ids = new Set(prepared.tableIds);
+    for (const [dx, dy] of [[-10, 0], [0, -10], [0, 10], [10, 0], [-25, 0], [0, -25], [0, 25], [25, 0]]) {
+      if (Date.now() >= deadline) break;
+      const tables = s.tables.map((t) => ids.has(t.id) ? { ...t, x: t.x + dx, y: t.y + dy } : t);
+      if (validLayout(tables, s.assemblies, s.settings.clearance, roomOf(s))) continue;
+      const routes = operationalCirculation({ ...s, tables });
+      if (routes?.error) continue;
+      add(tables, s.assemblies, prepared.tableIds, routes?.minimumWidth);
+    }
+  }
+  const seen = new Set<string>();
+  const searchLimit = Math.min(deadline, Date.now() + (targeted ? 1500 : options.length ? 120 : 540));
+  const offer = (layout: JoinedLayout) => {
+    const members = layout.tables.filter((t) => layout.group.tableIds.includes(t.id));
+    const box = bounds(members);
+    const key = JSON.stringify([
+      [...layout.group.tableIds].sort(),
+      layout.shape,
+      Math.round(box.w * box.h),
+      layout.group.capacity,
+      layout.affected.length,
+      layout.minimumPassage,
+    ]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    add(layout.tables, layout.assemblies, layout.group.tableIds, layout.minimumPassage, layout.shape);
+    return seen.size >= (targeted ? 15 : 6);
+  };
+  planJoin(
+    s,
+    request,
+    movable,
+    movable,
+    (candidate) => validateBookings(candidate, -Infinity),
+    Infinity,
+    report,
+    { deadline: searchLimit, offer },
+  );
+  return options;
+}
+
+function comparisonFor(
+  arrangement: PartialArrangement,
+  requests: Booking[],
+  moved: string[],
+): ProposalComparison {
+  const { state: s, assigned } = arrangement;
+  const placed = s.bookings.filter((b) => assigned.includes(b.id));
+  const occupied = new Set(s.bookings
+    .filter((b) => b.status !== "pending" && requests.some((request) => overlaps(request, b)))
+    .flatMap((b) => bookingTableIds(s, b)));
+  const availableTableIds = s.tables.filter((t) => !occupied.has(t.id)).map((t) => t.id);
+  const seats = configureSeating(s.tables, s.assemblies, roomOf(s), s.settings.clearance);
+  const resources = placed.map((b) => bookingTableIds(s, b));
+  const unique = new Map(resources.map((ids) => [JSON.stringify([...ids].sort()), ids]));
+  const footprintArea = [...unique.values()].reduce((area, ids) => {
+    const members = s.tables.filter((t) => ids.includes(t.id));
+    const rects = [...members, ...members.flatMap((t) => seats[t.id] ?? [])];
+    if (!rects.length) return area;
+    const w = Math.max(...rects.map((t) => t.x + t.w)) - Math.min(...rects.map((t) => t.x));
+    const h = Math.max(...rects.map((t) => t.y + t.h)) - Math.min(...rects.map((t) => t.y));
+    return area + w * h;
+  }, 0);
+  return {
+    shape: placed.length === 1
+      ? arrangement.shape ?? arrangementShape(s.tables.filter((t) => resources[0].includes(t.id)))
+      : undefined,
+    usableSeats: placed.reduce((n, b) => n + assignmentCapacity(s, b.tables), 0),
+    guests: placed.reduce((n, b) => n + b.guests, 0),
+    movedTables: moved.length,
+    availableTables: availableTableIds.length,
+    availableTableIds,
+    minimumPassage: arrangement.minimumPassage,
+    footprintArea: footprintArea / 10000,
+  };
+}
+
+/** Search independent variants and keep a small beam for interacting turns. */
+export function optimizeAlternatives(
+  state: AppState,
+  date: string,
+  viewTime: number,
+  targetBookingId?: string,
+): ProposalSearch {
+  const start = Date.now();
+  const deadline = start + 2500;
+  const base = { ...structuredClone(state), layoutTime: viewTime };
+  const target = targetBookingId === undefined
+    ? undefined
+    : base.bookings.find((b) => b.id === targetBookingId);
+  const targeted = targetBookingId !== undefined;
+  const requests = base.bookings.filter((b) =>
+    bookingServiceDate(b) === date &&
+    (targeted
+      ? b === target && (b.status === "pending" || b.status === "confirmed" || b.status === "arrived")
+      : b.status === "pending") &&
+    (!base.serviceTimeline || bookingUsesCurrentLayout(base, b)),
+  ).sort((a, b) => bookingMinute(a) - bookingMinute(b) || b.guests - a.guests || a.id.localeCompare(b.id));
+  const requestIds = requests.map((b) => b.id);
+  const original = new Map(base.tables.map((t) => [t.id, t]));
+  const prepared: AppState = targeted ? {
+    ...base,
+    bookings: base.bookings.map((b): Booking => b === target && requestIds.includes(b.id)
+      ? { ...b, status: "pending", tables: [] }
+      : b),
+  } : base;
+  let beam: PartialArrangement[] = [{ state: prepared, assigned: [] }];
+  const reports = new Map<string, JoinSearchReport>();
+  let exhausted = false;
+  for (const request of requests) {
+    if (Date.now() >= deadline) {
+      exhausted = true;
+      break;
+    }
+    const report: JoinSearchReport = { exhausted: false };
+    const candidates = [...beam];
+    for (const partial of beam) {
+      if (Date.now() >= deadline) {
+        exhausted = true;
+        break;
+      }
+      candidates.push(...alternativeOptions(partial, request, date, viewTime, deadline, report, targeted));
+    }
+    reports.set(request.id, report);
+    exhausted ||= report.exhausted;
+    candidates.sort((a, b) =>
+      b.assigned.length - a.assigned.length ||
+      (b.minimumPassage ?? 0) - (a.minimumPassage ?? 0) ||
+      movedTables(original, a.state.tables).length - movedTables(original, b.state.tables).length,
+    );
+    const signatures = new Set<string>();
+    const unique = candidates.filter((candidate) => {
+      const key = JSON.stringify([
+        assignmentIdentity(candidate.state, candidate.assigned),
+        layoutIdentity(candidate.state),
+        movedTables(original, candidate.state.tables).length,
+      ]);
+      if (signatures.has(key)) return false;
+      signatures.add(key);
+      return true;
+    });
+    if (targeted) {
+      beam = unique.slice(0, 24);
+      continue;
+    }
+    const assignments = new Set<string>();
+    beam = unique.filter((candidate) => {
+      // Include different table assignments before using a beam slot for
+      // another position of the same assembly.
+      if (!candidate.assigned.includes(request.id)) return false;
+      const signature = JSON.stringify(assignmentIdentity(candidate.state, candidate.assigned));
+      if (assignments.has(signature)) return false;
+      assignments.add(signature);
+      return true;
+    }).slice(0, 5);
+    const skip = unique.find((candidate) => !candidate.assigned.includes(request.id));
+    if (skip) beam.push(skip);
+    for (const candidate of unique) {
+      if (beam.length === 6) break;
+      if (!beam.includes(candidate)) beam.push(candidate);
+    }
+  }
+  if (Date.now() >= deadline) exhausted = true;
+
+  const diagnosis = (s: AppState, b: Booking) => {
+    const cap = (tables: Table[]) => tables.reduce((sum, t) =>
+      sum + (tables.length > 1 ? joinedSeatUpperBound(t) : t.seats), 0);
+    const total = cap(s.tables);
+    const free = cap(s.tables.filter((t) => resourceFree([t.id], b, s.bookings, s.assemblies, s)));
+    if (total < b.guests) return "Capienza totale insufficiente per questa richiesta.";
+    if (free < b.guests) return "Tavoli già impegnati nell’intervallo, compreso il riassetto.";
+    if (reports.get(b.id)?.configurationError) return reports.get(b.id)!.configurationError!;
+    if (exhausted) return "Limite di ricerca raggiunto prima di verificare altre disposizioni.";
+    return reports.get(b.id)?.circulationError ??
+      "Nessun’altra disposizione verificata con gli ingombri, le sedute e i percorsi attuali.";
+  };
+  const asProposal = (arrangement: PartialArrangement, isFallback = false): Proposal => {
+    const { state: s, assigned } = arrangement;
+    const pending = requests.filter((b) => !assigned.includes(b.id));
+    const diagnostics = Object.fromEntries(pending.map((b) => [b.id, diagnosis(s, b)]));
+    if (isFallback && targeted && !requests.length)
+      diagnostics[targetBookingId] = "La prenotazione non può essere riallestita in questa fascia.";
+    const moved = movedTables(original, s.tables);
+    const work = assemblyWork(base.assemblies, s.assemblies);
+    const rotated = moved.filter((id) => s.tables.find((t) => t.id === id)?.rotation !== original.get(id)?.rotation);
+    return {
+      revision: state.revision,
+      serviceDate: date,
+      viewTime,
+      tables: s.tables,
+      assemblies: s.assemblies,
+      bookings: s.bookings,
+      assigned,
+      unresolved: isFallback && targeted && !requests.length ? [targetBookingId] : pending.map((b) => b.id),
+      operations: [
+        ...work.operations,
+        ...(moved.length ? [`Riposiziona ${moved.join(", ")}.`] : []),
+        ...(rotated.length ? [`Ruota ${rotated.join(", ")}.`] : []),
+        ...s.bookings.filter((b) => assigned.includes(b.id))
+          .map((b) => `Assegna ${bookingTableIds(s, b).join(" + ")} a ${b.name}, ore ${b.time}.`),
+      ],
+      moved: [...new Set([...moved, ...work.affected])],
+      diagnostics,
+      elapsedMs: Date.now() - start,
+      ...(isFallback ? {} : { comparison: comparisonFor(arrangement, requests, moved) }),
+    };
+  };
+  const comparable = beam.filter((candidate) =>
+    candidate.assigned.length > 0 &&
+    (layoutIdentity(candidate.state) !== layoutIdentity(base) ||
+      JSON.stringify(assignmentIdentity(candidate.state, candidate.assigned)) !==
+        JSON.stringify(assignmentIdentity(base, candidate.assigned))),
+  ).map((candidate) => ({ proposal: asProposal(candidate), state: candidate.state }));
+  comparable.sort((a, b) => a.proposal.comparison!.movedTables - b.proposal.comparison!.movedTables ||
+    a.proposal.moved.length - b.proposal.moved.length);
+  const outcomes = new Set<string>();
+  const footprints = new Set<string>();
+  const distinct = comparable.filter(({ proposal, state: s }) => {
+    const c = proposal.comparison!;
+    const assigned = assignmentIdentity(s, proposal.assigned);
+    const sameFootprint = JSON.stringify([
+      assigned, physicalIdentity(s), c.usableSeats, c.availableTableIds,
+      c.minimumPassage, c.footprintArea,
+    ]);
+    const signature = JSON.stringify([
+      assigned,
+      c.shape, c.usableSeats, c.movedTables, c.availableTableIds,
+      c.minimumPassage, c.footprintArea,
+    ]);
+    if (outcomes.has(signature) || footprints.has(sameFootprint)) return false;
+    outcomes.add(signature);
+    footprints.add(sameFootprint);
+    return true;
+  }).map(({ proposal }) => proposal);
+  const compare = (a: Proposal, b: Proposal) => b.assigned.length - a.assigned.length ||
+    (b.comparison!.minimumPassage ?? 0) - (a.comparison!.minimumPassage ?? 0) ||
+    a.comparison!.movedTables - b.comparison!.movedTables ||
+    a.comparison!.footprintArea! - b.comparison!.footprintArea! ||
+    b.comparison!.availableTables - a.comparison!.availableTables;
+  distinct.sort(compare);
+  const proposals = distinct.slice(0, 1);
+  for (const objective of [
+    (p: Proposal) => p.comparison!.movedTables,
+    (p: Proposal) => p.comparison!.footprintArea!,
+    (p: Proposal) => -p.comparison!.availableTables,
+  ]) {
+    if (proposals.length === 3) break;
+    const alternate = distinct.filter((p) => !proposals.includes(p))
+      .sort((a, b) => b.assigned.length - a.assigned.length || objective(a) - objective(b) || compare(a, b))[0];
+    if (alternate) proposals.push(alternate);
+  }
+  proposals.sort(compare);
+  proposals.forEach((p, index) => {
+    const c = p.comparison!;
+    const compared = proposals.filter((other) => other !== p);
+    const seatingChanged = c.movedTables === 0 && p.moved.length > 0 &&
+      p.assemblies.length === base.assemblies.length &&
+      p.assemblies.every((g) => base.assemblies.some((old) => groupMembers(old) === groupMembers(g)));
+    c.benefit = compared.some((other) => p.assigned.length > other.assigned.length)
+      ? "Più richieste assegnate"
+      : compared.some((other) => c.minimumPassage !== undefined && other.comparison!.minimumPassage !== undefined &&
+          c.minimumPassage > other.comparison!.minimumPassage!)
+        ? "Passaggio più ampio"
+        : compared.some((other) => c.movedTables < other.comparison!.movedTables)
+          ? "Meno tavoli da spostare"
+          : compared.some((other) => c.footprintArea! < other.comparison!.footprintArea!)
+            ? "Ingombro più contenuto"
+            : compared.some((other) => c.availableTables > other.comparison!.availableTables)
+              ? "Più tavoli disponibili"
+              : seatingChanged ? "Sedute adattate al gruppo"
+              : index === 0 ? "Disposizione verificata" : "Assegnazione diversa";
+  });
+  return {
+    proposals: proposals.map((proposal) => structuredClone(proposal)),
+    fallback: asProposal({ state: base, assigned: [] }, true),
+    exhausted,
+  };
+}
+
 export function applyProposal(
   state: AppState,
   p: Proposal,
@@ -669,7 +1223,7 @@ export function applyProposal(
     throw Error(
       "L’orario visualizzato è cambiato: ricalcola e approva la nuova proposta.",
     );
-  const protectedIds = protectedRoomTables(state, date, time);
+  const protectedIds = protectedAutomaticTables(state, date, time);
   // A confirmed reduction may detach unlocked members from a manually locked
   // component. The explicit lock stays on that component, not on released tables.
   for (const group of state.assemblies) {
@@ -679,9 +1233,7 @@ export function applyProposal(
     if (
       reduced &&
       !p.assemblies.some((g) => g.id === group.id) &&
-      !group.tableIds.some(
-        (id) => tableState(id, state, date, time) === "occupied",
-      )
+      !group.tableIds.some((id) => automaticHold(state, id, date, time))
     ) {
       for (const id of group.tableIds)
         if (!state.tables.find((t) => t.id === id)?.locked)
@@ -692,7 +1244,10 @@ export function applyProposal(
     state.tables.some((old) => {
       const t = p.tables.find((t) => t.id === old.id);
       const explicit =
-        p.manualMoved?.includes(old.id) && old.manualMoveAllowed && !old.locked;
+        p.manualMoved?.includes(old.id) &&
+        old.manualMoveAllowed &&
+        !old.locked &&
+        tableState(old.id, state, date, time) !== "cleaning";
       return (
         protectedIds.has(old.id) &&
         !explicit &&
@@ -729,7 +1284,7 @@ export function applyProposal(
       next.assemblies,
       next.settings.clearance,
       roomOf(next),
-    ) || validateBookings(next);
+    ) || validateOperationalCirculation(next) || validateBookings(next);
   if (error) throw Error(error);
   return {
     ...next,
@@ -799,6 +1354,7 @@ export function saveBooking(
     if (
       rescheduled ||
       previousCapacity < b.guests ||
+      validateOperationalCirculation(next) ||
       !resourceFree(b.tables, b, others, next.assemblies, next) ||
       (previous && b.guests < previous.guests)
     ) {
@@ -937,6 +1493,37 @@ export function protectedRoomTables(
         .map((t) => t.id),
       state.assemblies,
     ),
+  );
+}
+function automaticHold(state: AppState, id: string, date: string, time: number) {
+  const status = tableState(id, state, date, time);
+  return status === "occupied" || status === "cleaning" ||
+    (status === "reserved" && Boolean(state.settings.guestPassage || state.settings.serviceAisle));
+}
+
+function protectedAutomaticTables(state: AppState, date: string, time: number) {
+  const ids = protectedRoomTables(state, date, time);
+  const additional = state.tables
+    .filter((table) => automaticHold(state, table.id, date, time))
+    .map((table) => table.id);
+  return new Set([...ids, ...effectiveTableIds(additional, state.assemblies)]);
+}
+
+export function validateOperationalCirculation(state: AppState): string | null {
+  return operationalCirculation(state)?.error ?? null;
+}
+
+function operationalCirculation(state: AppState) {
+  const { clearance, guestPassage, serviceAisle } = state.settings;
+  if (!guestPassage && !serviceAisle) return undefined;
+  const room = roomOf(state);
+  const seats = configureSeating(state.tables, state.assemblies, room, clearance);
+  return assessCirculation(
+    room,
+    state.tables,
+    seats,
+    guestPassage ?? 0,
+    serviceAisle ?? 0,
   );
 }
 export function repositionRoomTables(

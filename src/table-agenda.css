@@ -1,0 +1,53 @@
+.table-agenda .panel-tabs {
+  min-height: 0;
+  padding: 0;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.table-agenda .panel-tabs button {
+  min-height: 44px;
+  padding: 9px 0;
+}
+
+.table-agenda-date {
+  margin: 14px 0 4px;
+  font-size: 12px;
+}
+
+.table-agenda-record {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.table-agenda-record > summary {
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.table-agenda-record > summary span {
+  display: block;
+  font-size: 11px;
+}
+
+.table-agenda .history-timeline {
+  padding: 12px 0;
+}
+
+.table-agenda .history-snapshots > div {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.assembly-snapshot {
+  margin-block: 8px;
+}
+
+.assembly-snapshot ul {
+  margin-block: 4px;
+  padding-inline-start: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+}

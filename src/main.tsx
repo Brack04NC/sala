@@ -48,24 +48,21 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { AppState, Booking, Proposal, Status, Table, Zone } from "./types";
+import type { AppState, Booking, Proposal, ProposalSearch, Status, Table, Zone } from "./types";
 import { STATUS, ZONES } from "./types";
 import {
   activeAt,
   applyProposal,
   bookingDelay,
+  bookingMinute,
   bookingServiceDate,
   bookingTableIds,
   clock,
   effectiveTableIds,
-  findAssignment,
   interval,
   localDate,
   minutes,
   moveTable,
-  optimize,
-  options,
-  resourceFree,
   roomAvailability,
   saveBooking,
   saveRoomLayout,
@@ -77,7 +74,8 @@ import {
   validateBookings,
   validateSavedLayouts,
 } from "./engine";
-import { bounds, intersects, seatingSlots, validLayout } from "./geometry";
+import { bounds, configureSeating, envelope, intersects, validLayout } from "./geometry";
+import { assessCirculation, type CirculationAssessment } from "./circulation";
 import { metres, roomArea, roomOf } from "./room";
 import { RoomEditor } from "./RoomEditor";
 import { RoomFeature, RoomSurface } from "./RoomDrawing";
@@ -87,8 +85,6 @@ import { SessionGate, ArchiveBoot, BackupPanel } from "./ArchiveUI";
 import {
   Modal,
   confirmNavigation,
-  confirmDiscard,
-  useUnsavedChanges,
   assertPanelSave,
 } from "./Modal";
 import { usePlanner } from "./usePlanner";
@@ -99,11 +95,14 @@ import { recordTransition, resourceSnapshot } from "./operations";
 import { ReservationCalendar } from "./ReservationCalendar";
 import { ServiceTeam } from "./ServiceTeam";
 import { HistoryPage } from "./History";
+import { TableAgenda } from "./TableAgenda";
+import { AssemblyEditor } from "./AssemblyEditor";
+import { ProposalChoices } from "./ProposalChoices";
+import { commitAssembly, type AssemblyDraft } from "./assemblyDraft";
 import { StatisticsPage } from "./Statistics";
 import { RestaurantProfile } from "./RestaurantProfile";
 import { TableManager } from "./TableManager";
 import {
-  bookingDetailsLocked,
   notesForTable,
   positionLocked,
   setPositionLock,
@@ -119,7 +118,11 @@ import {
   selectServiceDate,
 } from "./layouts";
 import { addDays, timeLabel } from "./calendar";
-import { changeBookingStatusAndFocus, saveBookingAndFocus } from "./bookingWorkflow";
+import {
+  bookingContext,
+  changeBookingStatusAndFocus,
+  saveBookingAndFocus,
+} from "./bookingWorkflow";
 import "./styles.css";
 import "./service.css";
 import "./stabilization.css";
@@ -234,7 +237,10 @@ function App({
     [search, setSearch] = useState(""),
     [statusFilter, setStatusFilter] = useState("all");
   const [form, setForm] = useState<Booking | null>(null),
-    [proposal, setProposal] = useState<Proposal | null>(null),
+    [comparison, setComparison] = useState<{
+      search: ProposalSearch;
+      selected: number | null;
+    } | null>(null),
     [approved, setApproved] = useState<Proposal | null>(null),
     [help, setHelp] = useState(false),
     [toast, setToast] = useState<{
@@ -244,6 +250,9 @@ function App({
     } | null>(null),
     [saved, setSaved] = useState(false),
     [resetOpen, setResetOpen] = useState(false);
+  const proposal = comparison?.selected == null
+    ? null
+    : comparison.search.proposals[comparison.selected];
   const [snapToGrid, setSnapToGrid] = useState(false);
   const timeStart = Math.min(
       restaurantConfig.service.start,
@@ -308,7 +317,7 @@ function App({
         "error",
       );
     setApproved(null);
-    setProposal(null);
+    setComparison(null);
     return recorded;
   };
   const attempt = (fn: () => void) => {
@@ -329,6 +338,85 @@ function App({
   const pending = validBookings.filter((b) => b.status === "pending");
   const people = validBookings.reduce((sum, b) => sum + b.guests, 0);
   const planner = usePlanner(state.revision, date, time);
+  const bookingPlanner = usePlanner(state.revision, date, time);
+  const [assemblyEdit, setAssemblyEdit] = useState<{
+    booking: Booking;
+    context: AppState;
+    revision: number;
+    date: string;
+    time: number;
+    proposals?: Proposal[];
+    message?: string;
+    searched?: boolean;
+  } | null>(null);
+  const closeBooking = () => {
+    bookingPlanner.cancel();
+    setForm(null);
+  };
+  const composeBooking = (booking: Booking, automatic: boolean) => {
+    const sourceState = stateRef.current;
+    const context = bookingContext(sourceState, booking);
+    const serviceDate = bookingServiceDate(booking);
+    const serviceTime = bookingMinute(booking);
+    const edit = { booking, context, revision: sourceState.revision, date: serviceDate, time: serviceTime };
+    if (!automatic) {
+      setAssemblyEdit(edit);
+      return;
+    }
+    const previous = context.bookings.find((item) => item.id === booking.id);
+    const candidate: Booking = {
+      ...booking,
+      status: previous?.status ?? booking.status,
+      tables: previous?.tables ?? [],
+    };
+    const source = {
+      ...context,
+      bookings: [
+        ...context.bookings.filter((b) => b.id !== booking.id),
+        candidate,
+      ],
+    };
+    const searchedEdit = { ...edit, searched: true };
+    void bookingPlanner.run(source, serviceDate, serviceTime, booking.id).then(
+      (search) => {
+        if (!search) return;
+        const message = search.fallback.diagnostics?.[booking.id] ??
+          "Nessuna disposizione trovata. Puoi scegliere i tavoli sulla piantina.";
+        setAssemblyEdit(search.proposals.length
+          ? {
+              ...searchedEdit,
+              proposals: search.proposals,
+              message: search.exhausted && search.proposals.length < 3
+                ? "Ricerca parziale. Sono mostrate le disposizioni già verificate."
+                : undefined,
+            }
+          : { ...searchedEdit, message });
+      },
+      (error: Error) => setAssemblyEdit({ ...searchedEdit, message: error.message }),
+    );
+  };
+  const confirmAssembly = (draft: AssemblyDraft) => {
+    if (!assemblyEdit) return;
+    assertPanelSave("prenotazione");
+    const { booking, date, time } = assemblyEdit;
+    const current = bookingContext(stateRef.current, booking);
+    if (stateRef.current.revision !== assemblyEdit.revision ||
+        current.revision !== assemblyEdit.context.revision)
+      throw Error(
+        "La sala è cambiata. Riapri la composizione per usare la disposizione aggiornata.",
+      );
+    const next = commitAssembly(current, draft, date, time, booking);
+    update(next, stamp(date, time), { requirePersistence: true });
+    setAssemblyEdit(null);
+    setForm(null);
+    setView("room");
+    setDate(date);
+    setTime(time);
+    const assigned = next.bookings.find((b) => b.id === booking.id);
+    setSelected(assigned?.tables[0] ?? null);
+    setInspectorTab("table");
+    notify(`Tavolata confermata · ${assigned?.tables.join(" + ") ?? booking.name}`);
+  };
   const [planRequest, setPlanRequest] = useState<{
     source: AppState;
     date: string;
@@ -343,8 +431,8 @@ function App({
     if (!planRequest) return;
     void planner
       .run(planRequest.source, planRequest.date, planRequest.time)
-      .then((plan) => {
-        if (plan) setProposal(plan);
+      .then((search) => {
+        if (search) setComparison({ search, selected: search.proposals.length ? 0 : null });
       })
       .catch((error) => notify(error.message, undefined, "error"));
   }, [planRequest]);
@@ -369,6 +457,22 @@ function App({
         }
       : state;
   }, [state, proposal, approved]);
+  const preview = approved ?? proposal;
+  const previewCirculation = useMemo(() => {
+    if ((!preview && !comparison?.search.proposals.length) ||
+        !state.settings.guestPassage || !state.settings.serviceAisle)
+      return undefined;
+    const room = roomOf(state);
+    const tables = preview?.tables ?? state.tables;
+    const assemblies = preview?.assemblies ?? state.assemblies;
+    return assessCirculation(
+      room,
+      tables,
+      configureSeating(tables, assemblies, room, state.settings.clearance),
+      state.settings.guestPassage,
+      state.settings.serviceAisle,
+    );
+  }, [preview, comparison, state]);
   const availability = roomAvailability(layoutState, date, time);
   const available = availability.freeTables;
   const selectedTable = layoutState.tables.find((t) => t.id === selected);
@@ -393,10 +497,10 @@ function App({
       setTime(nextTime);
       setSelected(null);
       setApproved(null);
-      setProposal(null);
-      if (proposal || approved)
+      setComparison(null);
+      if (comparison || approved)
         notify(
-          "Orario aggiornato · disposizione della fascia caricata. Premi Ottimizza per una nuova proposta.",
+          "Orario aggiornato. Premi Ottimizza sala per cercare nuove disposizioni.",
           undefined,
           "warning",
         );
@@ -409,7 +513,7 @@ function App({
       setDate(nextDate);
       setTime(nextTime);
       setSelected(null);
-      setProposal(null);
+      setComparison(null);
       setApproved(null);
     });
   const shiftDate = (delta: number) => changeDate(addDays(date, delta));
@@ -436,7 +540,7 @@ function App({
       setView("room");
       calculate(next, serviceDate, nextTime);
       notify(
-        `Prenotazione salvata per ${b.guests} persone · calcolo della proposta in corso.`,
+        `Prenotazione salvata per ${b.guests} persone · ricerca delle disposizioni in corso.`,
         undefined,
         "warning",
       );
@@ -529,6 +633,7 @@ function App({
   const move = (id: string, x: number, y: number, rotate = false) =>
     attempt(() => {
       const draft = approved ?? proposal;
+      if (comparison?.search.proposals.length && !draft) return;
       if (draft && draft.revision !== state.revision)
         throw Error(
           "La sala è cambiata: ricalcola la proposta prima di spostare i tavoli.",
@@ -547,20 +652,46 @@ function App({
         members = group?.tableIds ?? [id],
         label = group?.label ?? id;
       if (draft) {
+        const { guestPassage, serviceAisle, clearance } = state.settings;
+        const room = roomOf(state);
+        const circulation = guestPassage && serviceAisle
+          ? assessCirculation(
+              room, next.tables,
+              configureSeating(next.tables, next.assemblies, room, clearance),
+              guestPassage, serviceAisle,
+            )
+          : undefined;
+        if (circulation?.error) throw Error(circulation.error);
         const prefix = `Posizione manuale ${label}:`,
           box = bounds(next.tables.filter((t) => members.includes(t.id)));
+        const moved = [...new Set([...draft.moved, ...members])];
+        const relocated = next.tables.filter((table) => {
+          const before = state.tables.find((item) => item.id === table.id);
+          return before && (before.x !== table.x || before.y !== table.y || before.rotation !== table.rotation);
+        });
         const adjusted = {
           ...draft,
           tables: next.tables,
           manualMoved: [...new Set([...(draft.manualMoved ?? []), ...members])],
-          moved: [...new Set([...draft.moved, ...members])],
+          moved,
+          comparison: draft.comparison && {
+            ...draft.comparison,
+            movedTables: relocated.length,
+            minimumPassage: circulation?.minimumWidth,
+          },
           operations: [
             ...draft.operations.filter((op) => !op.startsWith(prefix)),
             `${prefix} ${(box.x / 100).toFixed(2)} × ${(box.y / 100).toFixed(2)} m dal bordo della sala.`,
           ],
         };
         if (approved) setApproved(adjusted);
-        else setProposal(adjusted);
+        else setComparison((current) => current && {
+          ...current,
+          search: {
+            ...current.search,
+            proposals: current.search.proposals.map((item, index) => index === current.selected ? adjusted : item),
+          },
+        });
       } else update(next);
       notify(
         `${rotate ? "Rotazione aggiornata" : group ? "Composizione spostata" : "Tavolo spostato"}${draft ? " nell’anteprima" : " · posizione salvata"}`,
@@ -568,14 +699,13 @@ function App({
     });
   const openOptimize = () => {
     setApproved(null);
+    setComparison(null);
     calculate();
   };
   const confirmProposal = () =>
     attempt(() => {
       if (!approved) return;
-      update(applyProposal(state, approved, date, time));
-      setApproved(null);
-      setProposal(null);
+      update(applyProposal(stateRef.current, approved, date, time), undefined, { requirePersistence: true });
       notify("Allestimento confermato · prenotazioni assegnate");
     });
   return (
@@ -897,24 +1027,34 @@ function App({
                       {state.layoutNotice}
                     </div>
                   )}
+                  {comparison && !approved && (
+                    <ProposalChoices
+                      proposals={comparison.search.proposals}
+                      selected={comparison.selected}
+                      edited={comparison.search.proposals.flatMap((item, index) => item.manualMoved?.length ? [index] : [])}
+                      onSelect={(index) => {
+                        setComparison({ ...comparison, selected: index });
+                        setSelected(null);
+                      }}
+                      scope="service"
+                    />
+                  )}
                   <FloorPlan
                     state={layoutState}
-                    displayTables={
-                      (approved ?? proposal)?.tables ?? state.tables
-                    }
-                    displayGroups={
-                      (approved ?? proposal)?.assemblies ?? state.assemblies
-                    }
+                    displayTables={preview?.tables ?? state.tables}
+                    displayGroups={preview?.assemblies ?? state.assemblies}
                     date={date}
                     time={time}
                     selected={selected}
                     onSelect={selectTable}
-                    editable={editLayout}
+                    editable={editLayout && (!comparison || !!preview)}
                     snapToGrid={snapToGrid}
                     showGrid={showGrid}
                     showEnvelope={showEnvelope}
                     onMove={move}
-                    moved={(approved ?? proposal)?.moved ?? []}
+                    moved={preview?.moved ?? []}
+                    circulation={previewCirculation}
+                    availableIds={preview?.comparison?.availableTableIds}
                     notify={notify}
                   />
                   <div className="plan-legend">
@@ -924,6 +1064,15 @@ function App({
                         {STATE_LABEL[s]}
                       </span>
                     ))}
+                    {!!preview?.comparison?.availableTableIds?.length && (
+                      <span className="proposal-map-key"><i /> Disponibile nella fascia</span>
+                    )}
+                    {!!previewCirculation?.guestRoutes.length && (
+                      <span className="proposal-map-key guest-route"><i /> Percorsi ospiti</span>
+                    )}
+                    {!!previewCirculation?.serviceRoutes.length && (
+                      <span className="proposal-map-key service-route"><i /> Percorsi personale</span>
+                    )}
                     <span className="scale-label">1 casella = 25 cm</span>
                   </div>
                   <div className="time-section">
@@ -1040,6 +1189,7 @@ function App({
                     <TableInspector
                       table={selectedTable}
                       state={layoutState}
+                      bookingState={state}
                       date={date}
                       time={time}
                       onEditBooking={setForm}
@@ -1169,31 +1319,30 @@ function App({
                   )}
                 </aside>
               </div>
-              {proposal || approved ? (
+              {comparison || approved ? (
                 <ProposalPanel
-                  proposal={(approved ?? proposal)!}
+                  proposal={preview ?? (comparison?.search.proposals.length ? null : comparison?.search.fallback) ?? null}
                   approved={!!approved}
-                  pending={pending.length}
+                  canConfirm={!!preview?.assigned.length}
+                  exhausted={!!comparison?.search.exhausted && comparison.search.proposals.length < 3}
                   onClose={() => {
-                    setProposal(null);
+                    setComparison(null);
                     setApproved(null);
                   }}
                   onApprove={() => {
-                    if (proposal?.revision !== state.revision) {
+                    if (!proposal || proposal.revision !== state.revision) {
                       notify("La sala è cambiata: ricalcola la proposta.");
-                      calculate();
+                      openOptimize();
                       return;
                     }
-                    if (proposal?.moved.length) {
+                    if (proposal.moved.length) {
                       setApproved(proposal);
-                      setProposal(null);
                       notify(
-                        "Proposta approvata. Sistema i tavoli e conferma l’allestimento.",
+                        "Proposta approvata. Prepara la sala e conferma l’allestimento.",
                       );
                     } else
                       attempt(() => {
-                        update(applyProposal(state, proposal!, date, time));
-                        setProposal(null);
+                        update(applyProposal(stateRef.current, proposal, date, time), undefined, { requirePersistence: true });
                         notify("Assegnazioni applicate");
                       });
                   }}
@@ -1258,7 +1407,10 @@ function App({
                   reset: state.settings.reset,
                   status: "pending",
                   tables: table
-                    ? effectiveTableIds([table], state.assemblies)
+                    ? effectiveTableIds(
+                        [table],
+                        bookingContext(state, { date: bookingDate, time: bookingTime }).assemblies,
+                      )
                     : [],
                   zone: "any",
                   notes: "",
@@ -1414,7 +1566,7 @@ function App({
                 });
                 const issue = validateSavedLayouts(next);
                 if (issue) throw Error(issue);
-                update(next);
+                update(next, undefined, { requirePersistence: true });
                 notify("Impostazioni salvate");
               }}
               onReset={() => setResetOpen(true)}
@@ -1428,9 +1580,33 @@ function App({
           isNew={!state.bookings.some((b) => b.id === form.id)}
           state={state}
           viewTime={stamp(date, time)}
-          onClose={() => setForm(null)}
-          onSave={onSave}
-          onDelete={() => deleteBooking(form.id)}
+          composing={bookingPlanner.busy}
+          onInputChange={bookingPlanner.cancel}
+          onClose={closeBooking}
+          onCompose={composeBooking}
+          onSave={(booking, at) => {
+            bookingPlanner.cancel();
+            onSave(booking, at);
+          }}
+          onDelete={() => {
+            bookingPlanner.cancel();
+            deleteBooking(form.id);
+          }}
+        />
+      )}
+      {assemblyEdit && (
+        <AssemblyEditor
+          state={assemblyEdit.context}
+          date={assemblyEdit.date}
+          time={assemblyEdit.time}
+          booking={assemblyEdit.booking}
+          tableId={assemblyEdit.booking.tables[0]}
+          proposals={assemblyEdit.proposals}
+          searched={assemblyEdit.searched}
+          stale={assemblyEdit.revision !== state.revision}
+          message={assemblyEdit.message}
+          onClose={() => setAssemblyEdit(null)}
+          onConfirm={confirmAssembly}
         />
       )}
       {help && (
@@ -1481,9 +1657,9 @@ function App({
                 <div>
                   <strong>Trova la composizione giusta</strong>
                   <p>
-                    Ottimizza sala combina e riposiziona i tavoli disponibili in
-                    base al numero di persone. Approva la proposta e conferma
-                    dopo aver sistemato i tavoli.
+                    Ottimizza sala propone più disposizioni quando c’è spazio.
+                    Confrontale sulla piantina, approva quella che preferisci e
+                    conferma dopo aver sistemato i tavoli.
                   </p>
                 </div>
               </li>
@@ -1551,7 +1727,7 @@ function App({
                     setDate(localDate());
                     setTime(1170);
                     setSelected(null);
-                    setProposal(null);
+                    setComparison(null);
                     setApproved(null);
                     setResetOpen(false);
                     setSearch("");
@@ -1738,6 +1914,8 @@ function FloorPlan({
   showEnvelope,
   onMove,
   moved,
+  circulation,
+  availableIds,
   notify,
 }: {
   state: AppState;
@@ -1753,6 +1931,8 @@ function FloorPlan({
   showEnvelope: boolean;
   onMove: (id: string, x: number, y: number) => void;
   moved: string[];
+  circulation?: CirculationAssessment;
+  availableIds?: string[];
   notify: (m: string) => void;
 }) {
   type DragPreview = {
@@ -1857,6 +2037,10 @@ function FloorPlan({
       svgRef.current.releasePointerCapture(e.pointerId);
   };
   const ts = drag?.tables ?? displayTables;
+  const chairs = useMemo(
+    () => configureSeating(ts, displayGroups, room, state.settings.clearance),
+    [ts, displayGroups, room, state.settings.clearance],
+  );
   const selectedGroup = displayGroups.find((g) =>
     g.tableIds.includes(selected ?? ""),
   );
@@ -2003,8 +2187,34 @@ function FloorPlan({
             />
           ))}
         </g>{" "}
+        {!drag && circulation && (
+          <g className="proposal-map-routes" aria-hidden="true" pointerEvents="none">
+            {circulation.guestRoutes.map((route, index) => (
+              <polyline key={index} points={route.points.map(({ x, y }) => `${x},${y}`).join(" ")} />
+            ))}
+            {circulation.serviceRoutes.map((route) => (
+              <polyline key={route.tableId} className="service" points={route.points.map(({ x, y }) => `${x},${y}`).join(" ")} />
+            ))}
+          </g>
+        )}
         {displayGroups.map((g) => {
-          const b = bounds(ts.filter((t) => g.tableIds.includes(t.id)));
+          const members = ts.filter((t) => g.tableIds.includes(t.id));
+          const b = bounds(members);
+          const currentBookings = state.bookings.filter((booking) =>
+            booking.status !== "completed" && activeAt(booking, date, time) &&
+            bookingTableIds(state, booking).some((id) => g.tableIds.includes(id)),
+          );
+          const currentBooking = currentBookings.find((booking) => booking.status === "seated") ??
+            currentBookings[0];
+          const labelX = b.x + b.w / 2;
+          const aboveSeats = Math.min(
+            b.y - 44,
+            ...members.flatMap((t) => (chairs[t.id] ?? []).map((seat) => seat.y - 10)),
+          );
+          const labelBox = { x: labelX - 40, y: aboveSeats - 10, w: 80, h: 12 };
+          const labelY = Math.min(aboveSeats, ...room.elements
+            .filter((element) => ["column", "wall", "fixed"].includes(element.kind) && intersects(labelBox, element))
+            .map((element) => element.y - 8));
           return (
             <g
               key={g.id}
@@ -2012,28 +2222,31 @@ function FloorPlan({
               onPointerDown={(e) => begin(e, g.tableIds[0])}
               role="button"
               tabIndex={0}
-              aria-label={`Composizione ${g.label}, ${g.capacity} posti`}
+              aria-label={`Composizione ${g.label}, ${g.capacity} posti${currentBooking ? `, ${currentBooking.guests} prenotati` : ""}`}
               onKeyDown={(e) => nudge(e, g.tableIds[0])}
             >
-              <rect
-                x={b.x - 35}
-                y={b.y - 35}
-                width={b.w + 70}
-                height={b.h + 70}
-                rx="12"
-                fill="#e6efbf"
-                fillOpacity=".35"
-                stroke="#a5b77c"
-                strokeWidth="2"
-                strokeDasharray="6 4"
-              />
+              {members.map((t) => (
+                <rect
+                  key={t.id}
+                  x={t.x - 12}
+                  y={t.y - 12}
+                  width={t.w + 24}
+                  height={t.h + 24}
+                  rx="12"
+                  fill="#e6efbf"
+                  fillOpacity=".35"
+                  stroke="#a5b77c"
+                  strokeWidth="2"
+                  strokeDasharray="6 4"
+                />
+              ))}
               <text
-                x={b.x + b.w / 2}
-                y={b.y - 44}
+                x={labelX}
+                y={labelY}
                 textAnchor="middle"
                 className="group-label"
               >
-                {g.capacity} POSTI · COMPOSIZIONE
+                {currentBooking ? `${currentBooking.guests}/${g.capacity} COPERTI` : `${g.capacity} POSTI`}
               </text>
             </g>
           );
@@ -2044,7 +2257,6 @@ function FloorPlan({
           const status = tableState(t.id, state, date, time),
             sel = selected === t.id || !!selectedGroup?.tableIds.includes(t.id),
             isMoved = moved.includes(t.id);
-          const horizontal = t.w >= t.h;
           const chairColor =
             status === "occupied"
               ? "#acc7b7"
@@ -2055,25 +2267,11 @@ function FloorPlan({
                   : "#e8ebe4";
           const chairStroke = status === "occupied" ? "#87ac98" : "#c5cfbf";
           const same = displayGroups.find((g) => g.tableIds.includes(t.id));
-          const adjacent = (side: string) =>
-            same &&
-            ts.some(
-              (o) =>
-                o.id !== t.id &&
-                same.tableIds.includes(o.id) &&
-                ((side === "left" &&
-                  Math.abs(o.x + o.w - t.x) < 1 &&
-                  o.y === t.y) ||
-                  (side === "right" &&
-                    Math.abs(t.x + t.w - o.x) < 1 &&
-                    o.y === t.y) ||
-                  (side === "top" &&
-                    Math.abs(o.y + o.h - t.y) < 1 &&
-                    o.x === t.x) ||
-                  (side === "bottom" &&
-                    Math.abs(t.y + t.h - o.y) < 1 &&
-                    o.x === t.x)),
-            );
+          const tableChairs = chairs[t.id] ?? [];
+          const usableSeats = t.seatProfile ? tableChairs.length : t.seats;
+          const seatEnvelope = t.seatProfile
+            ? bounds([t, ...tableChairs])
+            : envelope(t, state.settings.clearance);
           return (
             <g
               key={t.id}
@@ -2083,33 +2281,34 @@ function FloorPlan({
               onKeyDown={(e) => nudge(e, t.id)}
               tabIndex={0}
               role="button"
-              aria-label={`${t.id}, ${t.seats} posti, ${STATE_LABEL[status]}${t.locked ? ", bloccato" : ""}${notes.length ? ", note presenti" : ""}`}
+              aria-label={`${t.id}, ${usableSeats} posti, ${STATE_LABEL[status]}${t.locked ? ", bloccato" : ""}${notes.length ? ", note presenti" : ""}`}
             >
               {showEnvelope && (
                 <rect
-                  x={-state.settings.clearance}
-                  y={-state.settings.clearance}
-                  width={t.w + state.settings.clearance * 2}
-                  height={t.h + state.settings.clearance * 2}
+                  x={seatEnvelope.x - t.x}
+                  y={seatEnvelope.y - t.y}
+                  width={seatEnvelope.w}
+                  height={seatEnvelope.h}
                   rx="13"
                   className="seat-envelope"
                 />
               )}
+              {availableIds?.includes(t.id) && (
+                <rect
+                  className="proposal-available-table"
+                  aria-hidden="true"
+                  pointerEvents="none"
+                  x={-5}
+                  y={-5}
+                  width={t.w + 10}
+                  height={t.h + 10}
+                  rx={12}
+                />
+              )}
               <g fill={chairColor} stroke={chairStroke} strokeWidth="2">
-                {seatingSlots(t)
-                  .filter(
-                    (seat) =>
-                      !same ||
-                      !ts.some(
-                        (other) =>
-                          other.id !== t.id &&
-                          same.tableIds.includes(other.id) &&
-                          intersects(seat, other),
-                      ),
-                  )
-                  .map((seat, index) => (
+                {tableChairs.map((seat) => (
                     <rect
-                      key={index}
+                      key={seat.id}
                       x={seat.x - t.x}
                       y={seat.y - t.y}
                       width={seat.w}
@@ -2178,7 +2377,7 @@ function FloorPlan({
                 textAnchor="middle"
                 className="table-capacity"
               >
-                {same ? "unito" : `${t.seats} posti`}
+                {same ? "unito" : `${usableSeats} posti`}
               </text>
               {t.locked && (
                 <g transform={`translate(${t.w - 12},-11)`}>
@@ -2272,6 +2471,7 @@ function FloorPlan({
 function TableInspector({
   table: t,
   state,
+  bookingState,
   date,
   time,
   onEditBooking,
@@ -2282,6 +2482,7 @@ function TableInspector({
 }: {
   table: Table;
   state: AppState;
+  bookingState: AppState;
   date: string;
   time: number;
   onEditBooking: (b: Booking) => void;
@@ -2290,15 +2491,11 @@ function TableInspector({
   onLock: () => void;
   onSplit: () => void;
 }) {
-  const bs = state.bookings
-    .filter(
-      (b) =>
-        bookingTableIds(state, b).includes(t.id) &&
-        (bookingServiceDate(b) === date || activeAt(b, date, time)),
-    )
-    .sort((a, b) => stamp(a.date, a.time) - stamp(b.date, b.time));
   const status = tableState(t.id, state, date, time),
-    g = state.assemblies.find((g) => g.tableIds.includes(t.id));
+    g = state.assemblies.find((g) => g.tableIds.includes(t.id)),
+    seats = t.seatProfile
+      ? configureSeating(state.tables, state.assemblies, roomOf(state), state.settings.clearance)[t.id]?.length ?? 0
+      : t.seats;
   return (
     <div className="inspector">
       <div className="inspector-table-icon">
@@ -2315,7 +2512,7 @@ function TableInspector({
         <div>
           <span>Capienza</span>
           <strong>
-            {g ? g.capacity : t.seats} posti {g ? "in gruppo" : ""}
+            {g ? g.capacity : seats} posti {g ? "in gruppo" : ""}
           </strong>
         </div>
         <div>
@@ -2369,35 +2566,24 @@ function TableInspector({
           </button>
         </div>
       )}
-      <h3 className="inspector-subtitle">
-        Prenotazioni e servizi attivi <span>{bs.length}</span>
-      </h3>
-      {bs.some(
-        (b) =>
-          b.status === "seated" &&
-          bookingServiceDate(b) !== date &&
-          activeAt(b, date, time),
-      ) && (
-        <div className="info-box">
-          È ancora aperto un servizio del giorno precedente. Concludilo quando
-          gli ospiti lasciano il tavolo.
-        </div>
-      )}
-      {bs.length ? (
-        bs.map((b) => (
+      <TableAgenda
+        key={t.id}
+        state={bookingState}
+        tableId={t.id}
+        date={date}
+        time={time}
+        renderBooking={(b) => (
           <BookingCard
             key={b.id}
             booking={b}
-            delay={bookingDelay(state, b)}
+            delay={bookingDelay(bookingState, b)}
             index={0}
             onEdit={() => onEditBooking(b)}
             onSelectTable={() => {}}
             onStatus={(s) => onStatus(b, s)}
           />
-        ))
-      ) : (
-        <p className="muted">Nessuna prenotazione su questo tavolo.</p>
-      )}
+        )}
+      />
       <div className="info-box">
         Puoi spostare tavoli e composizioni prima della prenotazione: scegli
         l’orario nella barra sotto la piantina. Durante l’occupazione puoi usare
@@ -2412,14 +2598,16 @@ function TableInspector({
 function ProposalPanel({
   proposal: p,
   approved,
-  pending,
+  canConfirm,
+  exhausted,
   onClose,
   onApprove,
   onConfirm,
 }: {
-  proposal: Proposal;
+  proposal: Proposal | null;
   approved: boolean;
-  pending: number;
+  canConfirm: boolean;
+  exhausted: boolean;
   onClose: () => void;
   onApprove: () => void;
   onConfirm: () => void;
@@ -2434,14 +2622,18 @@ function ProposalPanel({
           <h3>
             {approved
               ? "Proposta approvata. Prepariamo la sala."
-              : p.assigned.length
-                ? "Una nuova disposizione, pronta da valutare."
-                : "La sala è stata verificata."}
+              : !p
+                ? "Disposizione attuale"
+                : p.assigned.length
+                  ? "Dettagli della proposta"
+                  : "Esito della ricerca"}
           </h3>
           <p>
             {approved
-              ? "Sistema fisicamente i tavoli evidenziati, poi conferma l’allestimento."
-              : `${p.assigned.length} prenotazioni sistemabili · ${p.moved.length} tavoli da unire o spostare · ${p.unresolved.length} ancora in attesa`}
+              ? "Prepara tavoli e sedute evidenziati, poi conferma l’allestimento."
+              : p
+                ? `${p.assigned.length} prenotazioni sistemabili · ${p.moved.length} tavoli da preparare · ${p.unresolved.length} ancora in attesa`
+                : "Seleziona una proposta per valutarla sulla piantina."}
           </p>
         </div>
         <button
@@ -2452,7 +2644,10 @@ function ProposalPanel({
           <X size={19} />
         </button>
       </div>
-      {p.operations.length > 0 && (
+      {exhausted && !approved && (
+        <p className="proposal-message">La ricerca ha raggiunto il limite di tempo o tentativi.</p>
+      )}
+      {!!p?.operations.length && (
         <div className="proposal-operations">
           {p.operations.map((o, i) => (
             <div key={i}>
@@ -2462,7 +2657,7 @@ function ProposalPanel({
           ))}
         </div>
       )}
-      {p.unresolved.length > 0 && (
+      {!!p?.unresolved.length && (
         <div className="proposal-warning">
           Per {p.unresolved.length} richieste non è stata trovata una
           combinazione disponibile. Modifica l’orario o verifica le risorse; la
@@ -2477,7 +2672,7 @@ function ProposalPanel({
           ))}
         </div>
       )}
-      {!p.operations.length && !p.unresolved.length && (
+      {p && !p.operations.length && !p.unresolved.length && (
         <p className="proposal-message">
           Tutte le prenotazioni hanno già un’assegnazione. La disposizione resta
           pronta per il servizio.
@@ -2491,7 +2686,7 @@ function ProposalPanel({
         <button className="button secondary small" onClick={onClose}>
           {approved ? "Annulla proposta" : "Chiudi"}
         </button>
-        {p.assigned.length > 0 && (
+        {p && canConfirm && (
           <button
             className="button primary small"
             onClick={approved ? onConfirm : onApprove}

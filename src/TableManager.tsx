@@ -1,7 +1,7 @@
 import { useUnsavedChanges, confirmDiscard } from "./Modal";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Plus, Table2, Trash2 } from "lucide-react";
-import type { AppState, Table, Zone } from "./types";
+import type { AppState, SeatProfile, Table, Zone } from "./types";
 import { ZONES } from "./types";
 import {
   addInventoryTable,
@@ -10,13 +10,22 @@ import {
   inventorySpecification,
   nextTableId,
   removeInventoryTable,
+  seatProfileLabels,
+  tableModelError,
   updateInventoryTable,
 } from "./inventory";
 import { roomOf, metres } from "./room";
 import { RoomFeature, RoomSurface } from "./RoomDrawing";
 import { stripeColors } from "./bookingActions";
+import { configureSeating } from "./geometry";
 
-type Fields = { seats: string; width: string; height: string; zone: Zone };
+type Fields = {
+  seats: string;
+  width: string;
+  height: string;
+  zone: Zone;
+  seatProfile: SeatProfile | "";
+};
 function fieldsFor(table?: Table): Fields {
   const { seats, width, height } = table ? inventorySpecification(table) : {};
   return {
@@ -24,10 +33,12 @@ function fieldsFor(table?: Table): Fields {
     width: width === undefined ? "" : String(width / 100),
     height: height === undefined ? "" : String(height / 100),
     zone: table?.zone ?? "any",
+    seatProfile: table?.seatProfile ?? "",
   };
 }
 
-function specificationFromFields({ seats, width, height }: Fields) {
+function specificationFromFields({ seats, width, height, seatProfile }: Fields) {
+  if (seatProfile) return { seatProfile };
   return {
     ...(seats.trim() ? { seats: Number(seats) } : {}),
     ...(width.trim() ? { width: Number(width) * 100 } : {}),
@@ -121,9 +132,26 @@ export function TableManager({
   };
   const room = roomOf(draft),
     colors = stripeColors(state);
+  const seating = useMemo(
+    () =>
+      draft.tables.some((table) => table.seatProfile)
+        ? configureSeating(
+            draft.tables,
+            draft.assemblies,
+            room,
+            draft.settings.clearance,
+          )
+        : {},
+    [draft, room],
+  );
+  const profileIssue = tableModelError(draft.settings, true);
   let size: { seats: number; w: number; h: number } | null = null;
   try {
-    size = inventoryFootprint(specificationFromFields(fields), table);
+    size = inventoryFootprint(
+      specificationFromFields(fields),
+      table,
+      draft.settings,
+    );
   } catch {}
   const removed = state.tables.filter(
       (t) => !draft.tables.some((d) => d.id === t.id),
@@ -144,9 +172,8 @@ export function TableManager({
             <Table2 size={20} /> I tavoli del ristorante
           </h2>
           <p>
-            Aggiungi, modifica o rimuovi i tavoli fisici. Posti e misure sono
-            facoltativi: la piantina mostra sempre l’ingombro effettivo in
-            proporzione alla sala.
+            Aggiungi, modifica o rimuovi i tavoli fisici. La piantina mostra
+            l’ingombro effettivo in proporzione alla sala.
           </p>
         </div>
         <button
@@ -171,7 +198,11 @@ export function TableManager({
                 <span>
                   {t.seats} posti · {metres(t.w)} × {metres(t.h)} m
                 </span>
-                <small>{ZONES[t.zone]}</small>
+                <small>
+                  {t.seatProfile
+                    ? `${seatProfileLabels[t.seatProfile]} · ${ZONES[t.zone]}`
+                    : ZONES[t.zone]}
+                </small>
               </button>
               <button
                 className="icon-button danger"
@@ -198,50 +229,78 @@ export function TableManager({
             </div>
             <div className="inventory-fields">
               <label className="form-field">
-                Posti sedia <span className="optional">facoltativi</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="24"
-                  step="1"
-                  aria-label="Posti sedia del tavolo"
-                  value={fields.seats}
-                  placeholder="Automatico · 2"
+                Profilo del tavolo
+                <select
+                  value={fields.seatProfile}
                   onChange={(e) =>
-                    setFields({ ...fields, seats: e.target.value })
+                    setFields({
+                      ...fields,
+                      seatProfile: e.target.value as Fields["seatProfile"],
+                    })
                   }
-                />
+                >
+                  <option value="">Personalizzato</option>
+                  {Object.entries(seatProfileLabels).map(([id, label]) => (
+                    <option
+                      key={id}
+                      value={id}
+                      disabled={!!profileIssue && fields.seatProfile !== id}
+                    >
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                {profileIssue && <small>{profileIssue}</small>}
               </label>
-              <label className="form-field">
-                Larghezza (m) <span className="optional">facoltativa</span>
-                <input
-                  type="number"
-                  min="0.30"
-                  max="10"
-                  step="0.01"
-                  aria-label="Larghezza del tavolo in metri"
-                  value={fields.width}
-                  placeholder="Automatica"
-                  onChange={(e) =>
-                    setFields({ ...fields, width: e.target.value })
-                  }
-                />
-              </label>
-              <label className="form-field">
-                Profondità (m) <span className="optional">facoltativa</span>
-                <input
-                  type="number"
-                  min="0.30"
-                  max="10"
-                  step="0.01"
-                  aria-label="Profondità del tavolo in metri"
-                  value={fields.height}
-                  placeholder="Automatica · 0,70"
-                  onChange={(e) =>
-                    setFields({ ...fields, height: e.target.value })
-                  }
-                />
-              </label>
+              {!fields.seatProfile && (
+                <>
+                  <label className="form-field">
+                    Posti sedia <span className="optional">facoltativi</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="24"
+                      step="1"
+                      aria-label="Posti sedia del tavolo"
+                      value={fields.seats}
+                      placeholder="Automatico · 2"
+                      onChange={(e) =>
+                        setFields({ ...fields, seats: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="form-field">
+                    Larghezza (m) <span className="optional">facoltativa</span>
+                    <input
+                      type="number"
+                      min="0.30"
+                      max="10"
+                      step="0.01"
+                      aria-label="Larghezza del tavolo in metri"
+                      value={fields.width}
+                      placeholder="Automatica"
+                      onChange={(e) =>
+                        setFields({ ...fields, width: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="form-field">
+                    Profondità (m) <span className="optional">facoltativa</span>
+                    <input
+                      type="number"
+                      min="0.30"
+                      max="10"
+                      step="0.01"
+                      aria-label="Profondità del tavolo in metri"
+                      value={fields.height}
+                      placeholder="Automatica · 0,70"
+                      onChange={(e) =>
+                        setFields({ ...fields, height: e.target.value })
+                      }
+                    />
+                  </label>
+                </>
+              )}
               <label className="form-field">
                 Preferenza di posizione
                 <select
@@ -263,9 +322,9 @@ export function TableManager({
               {size
                 ? `Valori effettivi: ${size.seats} posti · ${metres(size.w)} × ${metres(size.h)} m. `
                 : ""}
-              Lasciando i campi vuoti si usano 2 posti e misure automatiche; la
-              larghezza cresce con i posti dichiarati. Le misure includono il
-              piano, mentre il motore riserva anche lo spazio delle sedute.
+              {fields.seatProfile
+                ? "Il profilo usa il modulo salvato alla creazione o conversione del tavolo."
+                : "Con i campi vuoti si usano 2 posti e le misure automatiche. Le misure indicano il piano del tavolo."}
             </p>
             <button
               className="button secondary small"
@@ -328,16 +387,31 @@ export function TableManager({
                     if (e.key === "Enter" || e.key === " ") choose(t.id);
                   }}
                 >
-                  <rect
-                    x={t.x - state.settings.clearance}
-                    y={t.y - state.settings.clearance}
-                    width={t.w + state.settings.clearance * 2}
-                    height={t.h + state.settings.clearance * 2}
-                    rx="8"
-                    fill="none"
-                    stroke="#b9c6af"
-                    strokeDasharray="5 4"
-                  />
+                  {t.seatProfile ? (
+                    seating[t.id]?.map((seat) => (
+                      <rect
+                        key={seat.id}
+                        x={seat.x}
+                        y={seat.y}
+                        width={seat.w}
+                        height={seat.h}
+                        rx="6"
+                        fill="#f3f6eb"
+                        stroke="#a1b68e"
+                      />
+                    ))
+                  ) : (
+                    <rect
+                      x={t.x - draft.settings.clearance}
+                      y={t.y - draft.settings.clearance}
+                      width={t.w + draft.settings.clearance * 2}
+                      height={t.h + draft.settings.clearance * 2}
+                      rx="8"
+                      fill="none"
+                      stroke="#b9c6af"
+                      strokeDasharray="5 4"
+                    />
+                  )}
                   <rect
                     x={t.x}
                     y={t.y}
@@ -371,8 +445,9 @@ export function TableManager({
               ))}
             </svg>
             <p>
-              Anteprima in scala · dimensioni reali della sala · contorni
-              tratteggiati: sedute
+              Anteprima in scala. Per i profili sono disegnate le sedute
+              utilizzabili. Il tratteggio indica l’ingombro operativo dei
+              tavoli personalizzati.
             </p>
           </div>
         </div>

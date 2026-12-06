@@ -5,6 +5,7 @@ import {
   LockKeyhole,
   Minus,
   Plus,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -23,6 +24,9 @@ export function BookingForm({
   onClose,
   onSave,
   onDelete,
+  onCompose,
+  onInputChange,
+  composing,
 }: {
   booking: Booking;
   isNew: boolean;
@@ -31,6 +35,9 @@ export function BookingForm({
   onClose: () => void;
   onSave: (b: Booking, eventAt?: number) => void;
   onDelete: () => void;
+  onCompose: (booking: Booking, automatic: boolean) => void;
+  onInputChange?: () => void;
+  composing: boolean;
 }) {
   const [b, setB] = useState({ ...booking }),
     [error, setError] = useState("");
@@ -76,8 +83,10 @@ export function BookingForm({
   useEffect(() => {
     nameRef.current?.focus();
   }, []);
-  const field = <K extends keyof Booking>(key: K, value: Booking[K]) =>
+  const field = <K extends keyof Booking>(key: K, value: Booking[K]) => {
+    onInputChange?.();
     setB((x) => ({ ...x, [key]: value }));
+  };
   const dirty = bookingDirty || (recordsMoment && momentChanged);
   useUnsavedChanges("prenotazione", dirty);
   const close = () => {
@@ -93,8 +102,12 @@ export function BookingForm({
   )
     ? selectedTables
     : "";
-  const save = (e: React.FormEvent) => {
-    e.preventDefault();
+  const canCompose =
+    ["pending", "confirmed", "arrived"].includes(booking.status) &&
+    ["pending", "confirmed", "arrived"].includes(b.status);
+  const measuresReady =
+    !!state.settings.tableModule && !!state.settings.guestPassage && !!state.settings.serviceAisle;
+  const submit = (action: "save" | "manual" | "automatic") => {
     setError("");
     if (!b.name.trim() || !b.date || !b.time) {
       setError("Inserisci nome, data e orario.");
@@ -117,18 +130,19 @@ export function BookingForm({
     }
     try {
       if (context.error) throw Error(context.error);
-      const actualAt = recordsMoment
-        ? (momentChanged ? undefined : recordedMoment) ??
-          stamp(moment.date, moment.time)
+      const input = {
+        ...b,
+        name: b.name.trim(),
+        tables: !locked && !tableChoice ? [] : b.tables,
+      };
+      if (action !== "save") {
+        onCompose(input, action === "automatic");
+        return;
+      }
+      const actualAt = recordsMoment && (isNew || b.status !== booking.status || momentChanged)
+        ? stamp(moment.date, moment.time)
         : undefined;
-      onSave(
-        {
-          ...b,
-          name: b.name.trim(),
-          tables: !locked && !tableChoice ? [] : b.tables,
-        },
-        actualAt,
-      );
+      onSave(input, actualAt);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -161,15 +175,17 @@ export function BookingForm({
             : "Tutti i dettagli per un’accoglienza curata."}
         </p>
         <form
-          onSubmit={save}
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit("save");
+          }}
           aria-describedby={error ? "booking-error" : undefined}
         >
           {locked && (
             <div className="info-box booking-lock-info">
               <LockKeyhole size={14} /> I dettagli del servizio sono bloccati.
               Puoi cambiare stato, nome, preferenza e note. Per modificare
-              persone, orari o tavolo, salva prima «Da assegnare» e riapri la
-              prenotazione.
+              persone o orari, salva prima «Da assegnare» e riapri la prenotazione.
             </div>
           )}
           <label className="form-field">
@@ -398,6 +414,34 @@ export function BookingForm({
             </div>
           )}
           {b.issue && <div className="info-box">{b.issue}</div>}
+          {canCompose && (
+            <div className="booking-compose">
+              {measuresReady ? (
+                <>
+                  <button
+                    className="button secondary small"
+                    type="button"
+                    disabled={composing}
+                    onClick={() => submit("manual")}
+                  >
+                    <Plus size={15} />
+                    {booking.tables.length ? "Cambia tavolata" : "Aggiungi tavolo"}
+                  </button>
+                  <button
+                    className="button secondary small"
+                    type="button"
+                    disabled={composing}
+                    onClick={() => submit("automatic")}
+                  >
+                    <Sparkles size={15} />
+                    {composing ? "Ricerca in corso…" : "Trova disposizioni"}
+                  </button>
+                </>
+              ) : (
+                <small>Per comporre una tavolata, inserisci le misure del locale nelle Impostazioni.</small>
+              )}
+            </div>
+          )}
           <div className="modal-footer">
             {!isNew && (
               <button

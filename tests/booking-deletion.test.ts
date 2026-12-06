@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { undoBookingDeletion } from "../src/bookingActions";
-import { createDemo } from "../src/data";
+import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
 import { stamp } from "../src/engine";
 import {
   deleteReservation,

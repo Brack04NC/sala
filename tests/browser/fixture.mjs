@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { after, before } from "node:test";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
+import { restaurantConfig } from "../../src/restaurant.config.ts";
+import { createLegacyDemo } from "../fixtures/legacy-demo.ts";
 
 // Run after npm run build. Set CHROMIUM_PATH to use a locally installed browser.
 export function useBrowser() {
@@ -20,13 +22,16 @@ export function useBrowser() {
       await server?.close();
     }
   });
-  return async (t, { initScript, viewport } = {}) => {
-    const context = await browser.newContext({ viewport });
+  return async (t, { initScript, viewport, hasTouch, legacyDemo = false } = {}) => {
+    const context = await browser.newContext({ viewport, hasTouch });
     const errors = [];
     t.after(async () => {
       await context.close();
       assert.deepEqual(errors, [], "Uncaught browser errors");
     });
+    if (legacyDemo) await context.addInitScript(({ key, state }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(state));
+    }, { key: restaurantConfig.storageKey, state: createLegacyDemo() });
     if (initScript) await context.addInitScript(initScript);
     const page = await context.newPage();
     page.setDefaultTimeout(10000);

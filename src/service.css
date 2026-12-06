@@ -1511,6 +1511,16 @@ h1 {
   flex-wrap: wrap;
   gap: 6px;
 }
+.booking-compose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.booking-compose small {
+  color: var(--muted);
+}
+
 .booking-lock-info {
   display: flex;
   align-items: flex-start;

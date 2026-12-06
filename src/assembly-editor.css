@@ -1,0 +1,414 @@
+.assembly-editor {
+  --assembly-text: #173c32;
+  --assembly-muted: #52624f;
+  --assembly-base: #dceae3;
+  --assembly-added: #e6edcd;
+  --assembly-seat: #78937a;
+  --assembly-guest: #176f65;
+  --assembly-service: #835719;
+  width: min(1120px, calc(100vw - 24px));
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--assembly-text);
+}
+
+.assembly-editor-header,
+.assembly-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 18px 22px;
+}
+
+.assembly-editor-header {
+  border-bottom: 1px solid var(--line);
+}
+
+.assembly-editor-header h2 {
+  margin: 0;
+  font: 400 clamp(22px, 3vw, 29px) / 1.18 Georgia, serif;
+}
+
+.assembly-editor-header p,
+.assembly-editor .assembly-hint {
+  color: var(--assembly-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.assembly-editor-header p {
+  margin: 5px 0 0;
+}
+
+.assembly-editor .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--assembly-text);
+}
+
+.assembly-editor > .proposal-choices,
+.assembly-search-fallback {
+  margin: 12px 22px 14px;
+}
+
+.assembly-editor-message + .assembly-search-fallback {
+  margin-top: 0;
+}
+
+.assembly-setup-details {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.assembly-setup-details summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.assembly-setup-details ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.assembly-editor-message {
+  margin: 12px 22px;
+  padding: 10px 12px;
+  border: 1px solid #dfe6d9;
+  border-radius: 8px;
+  background: #f7f8f4;
+  color: var(--assembly-muted);
+}
+
+.assembly-editor-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+}
+
+.assembly-editor-plan {
+  min-width: 0;
+  background: #fafbf7;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+
+.assembly-canvas {
+  display: block;
+  width: 100%;
+  max-height: 58dvh;
+  min-height: 180px;
+  border-radius: 8px;
+}
+
+.assembly-canvas .dimensions text,
+.assembly-canvas .scale-rule text {
+  fill: var(--assembly-muted);
+}
+
+.assembly-canvas .dimensions path,
+.assembly-canvas .scale-rule path {
+  stroke: #8d9d89;
+  stroke-width: 1;
+}
+
+.assembly-table {
+  user-select: none;
+}
+
+.assembly-table-top {
+  fill: #f1f3ea;
+  stroke: #829480;
+  stroke-width: 2;
+}
+
+.assembly-table text {
+  fill: var(--assembly-text);
+  font-size: 18px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+.assembly-table.base .assembly-table-top {
+  fill: var(--assembly-base);
+  stroke: #35775e;
+}
+
+.assembly-table.movable .assembly-table-top {
+  fill: var(--assembly-added);
+  stroke: #5a733f;
+}
+
+.assembly-table.available .assembly-table-top,
+.assembly-plan-legend .assembly-key-available {
+  fill: #e3f0f3;
+  background: #e3f0f3;
+  stroke: #417789;
+  stroke-dasharray: 6 3;
+  border: 1px dashed #417789;
+}
+
+.assembly-table.movable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.assembly-table.movable:active {
+  cursor: grabbing;
+}
+
+.assembly-table.selectable {
+  cursor: pointer;
+}
+
+.assembly-table.selected .assembly-table-top,
+.assembly-table:focus-visible .assembly-table-top {
+  stroke: #1f654e;
+  stroke-width: 5;
+}
+
+.assembly-chair {
+  fill: var(--assembly-seat);
+  fill-opacity: .38;
+  stroke: #57745a;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.assembly-table.base .assembly-chair,
+.assembly-table.movable .assembly-chair {
+  fill-opacity: .75;
+}
+
+.assembly-table .assembly-chair.changed {
+  fill: #b7cea3;
+  fill-opacity: 1;
+  stroke: #315940;
+  stroke-width: 2;
+}
+
+.assembly-removed-chairs {
+  fill: none;
+  stroke: #a53d2a;
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
+
+.assembly-routes {
+  pointer-events: none;
+}
+
+.assembly-routes polyline {
+  fill: none;
+  stroke: var(--assembly-guest);
+  stroke-dasharray: 6 4;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.assembly-routes polyline.service {
+  stroke: var(--assembly-service);
+  stroke-dasharray: 2 4;
+}
+
+.assembly-routes circle {
+  fill: #ffebe8;
+  stroke: #a53d2a;
+  stroke-width: 3;
+}
+
+.assembly-contact {
+  stroke: #1f654e;
+  stroke-width: 4;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.assembly-plan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  color: var(--assembly-muted);
+  font-size: 12px;
+}
+
+.assembly-plan-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.assembly-plan-legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 1px solid #527055;
+  border-radius: 2px;
+}
+
+.assembly-key-base { background: var(--assembly-base); }
+.assembly-key-added { background: var(--assembly-added); }
+.assembly-key-seat { background: var(--assembly-seat); }
+.assembly-key-changed { background: #b7cea3; }
+.assembly-plan-legend .assembly-key-removed { border: 1px dashed #a53d2a; }
+.assembly-key-guest { background: var(--assembly-guest); }
+.assembly-key-service { background: var(--assembly-service); }
+
+.assembly-editor-controls {
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.assembly-editor-controls[hidden] {
+  display: none;
+}
+
+.assembly-inventory,
+.assembly-placement {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.assembly-placement {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.assembly-editor-controls label {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.assembly-editor-controls select,
+.assembly-editor-controls input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--assembly-text);
+}
+
+.assembly-editor-controls select {
+  padding: 7px 8px;
+  border: 1px solid #bdc9b9;
+  background: #fff;
+}
+
+.assembly-editor-controls input[type="range"] {
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.assembly-base-label {
+  margin: 0;
+  color: var(--assembly-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.assembly-edges,
+.assembly-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.assembly-editor .button {
+  min-height: 44px;
+  white-space: normal;
+  padding: 8px 12px;
+}
+
+.assembly-editor .button.secondary {
+  color: var(--assembly-text);
+}
+
+.assembly-edges button[aria-pressed="true"] {
+  border-color: var(--green);
+  background: var(--assembly-base);
+}
+
+.assembly-editor button:focus-visible,
+.assembly-editor select:focus-visible,
+.assembly-editor input:focus-visible {
+  outline: 3px solid #1f654e;
+  outline-offset: 2px;
+}
+
+.assembly-editor-summary {
+  padding: 14px 22px;
+  border-block: 1px solid var(--line);
+  background: #f7f8f4;
+}
+
+.assembly-summary-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 18px;
+  color: var(--assembly-muted);
+  font-size: 13px;
+}
+
+.assembly-summary-values strong {
+  color: var(--assembly-text);
+  font-size: 16px;
+}
+
+.assembly-validation {
+  margin: 7px 0 0;
+  color: #962e20;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.assembly-editor .assembly-hint {
+  margin: 5px 0 0;
+}
+
+.assembly-editor-footer > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 740px) {
+  .assembly-editor-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assembly-editor-controls {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .assembly-canvas {
+    max-height: 42dvh;
+  }
+
+  .assembly-editor-header,
+  .assembly-editor-footer,
+  .assembly-editor-summary {
+    padding: 12px;
+  }
+
+  .assembly-editor-footer > div {
+    flex-grow: 1;
+    justify-content: flex-end;
+  }
+}

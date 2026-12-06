@@ -29,7 +29,7 @@ test("invalid civil times leave the booking editable until corrected", async (t)
 });
 
 test("the booking form lists the compositions from the draft's time slot", async (t) => {
-  const page = await openPage(t);
+  const page = await openPage(t, { legacyDemo: true });
   await page.getByRole("button", { name: "Ottimizza sala" }).click();
   await page.getByRole("button", { name: "Approva disposizione" }).click();
   await page.getByRole("button", { name: "Conferma allestimento" }).click();

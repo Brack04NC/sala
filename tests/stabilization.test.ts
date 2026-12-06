@@ -11,7 +11,7 @@ import {
   backupText,
   parseBackup,
 } from "../src/storage";
-import { createDemo } from "../src/data";
+import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
 import {
   initializeOperations,
   matchesArchive,

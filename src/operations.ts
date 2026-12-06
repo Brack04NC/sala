@@ -1,5 +1,6 @@
 import type {
   AppState,
+  AssemblySnapshot,
   Booking,
   BookingSnapshot,
   HistoryEntry,
@@ -7,9 +8,9 @@ import type {
   Team,
 } from "./types";
 import {
-  bookingAssemblies,
   bookingMinute,
   bookingServiceDate,
+  bookingTableIds,
   bookingUsesCurrentLayout,
   effectiveTableIds,
   stamp,
@@ -22,6 +23,8 @@ import {
 } from "./layouts";
 import { layoutAt, sameServiceLayout } from "./timeline";
 import { restaurantConfig } from "./restaurant.config";
+import { configureSeating } from "./geometry";
+import { roomOf } from "./room";
 
 export const defaultTeam = (): Team => ({
   useZones: true,
@@ -59,15 +62,35 @@ export function resourceSnapshot(s: AppState, id: string): ResourceSnapshot {
     rotation: table.rotation,
   };
 }
-export function bookingSnapshot(s: AppState, b: Booking): BookingSnapshot {
-  const frame = bookingUsesCurrentLayout(s, b)
-    ? undefined
-    : layoutAt(s, bookingServiceDate(b), bookingMinute(b));
-  const source = frame ? { ...s, tables: tablesForLayout(s, frame) } : s;
-  const resources = effectiveTableIds(
-    b.tables,
-    bookingAssemblies(s, b),
-  ).flatMap((id) => {
+export function bookingSnapshot(
+  s: AppState,
+  b: Booking,
+  recordMovement = false,
+): BookingSnapshot {
+  const date = bookingServiceDate(b);
+  const saved = layoutAt(s, date, bookingMinute(b));
+  const selected = s.layoutTime === undefined ? undefined : layoutAt(s, date, s.layoutTime);
+  const useLive = bookingUsesCurrentLayout(s, b) &&
+    (recordMovement || !saved || selected === saved);
+  const frame = useLive ? undefined : saved;
+  const groups = useLive ? s.assemblies : (frame?.assemblies ?? []);
+  const savedTables = frame?.inventory &&
+    tablesForLayout({ tables: frame.inventory }, frame);
+  const liveTables = frame ? tablesForLayout(s, frame) : s.tables;
+  const archivedById = new Map(savedTables?.map((t) => [t.id, t]));
+  const tables = liveTables.map((t) => {
+    const recorded = archivedById.get(t.id);
+    if (!recorded) return t;
+    archivedById.delete(t.id);
+    return {
+      ...recorded,
+      serviceZoneId: t.serviceZoneId,
+      waiterId: t.waiterId,
+    };
+  });
+  tables.push(...archivedById.values());
+  const source = { ...s, tables };
+  const resources = effectiveTableIds(b.tables, groups).flatMap((id) => {
     if (s.tables.some((t) => t.id === id))
       return [resourceSnapshot(source, id)];
     for (const event of [...(s.history ?? [])].reverse()) {
@@ -79,12 +102,38 @@ export function bookingSnapshot(s: AppState, b: Booking): BookingSnapshot {
       ].find((r) => r.id === id);
       if (old) return [structuredClone(old)];
     }
-    const historical = layoutAt(s, bookingServiceDate(b), bookingMinute(b))
-      ?.inventory?.find((t) => t.id === id);
+    const historical = saved?.inventory?.find((t) => t.id === id);
     const retired = historical ?? s.retiredTables?.find((t) => t.id === id);
     return retired ? [resourceSnapshot({ ...s, tables: [retired] }, id)] : [];
   });
-  return { booking: structuredClone(b), resources };
+  const result = { booking: structuredClone(b), resources };
+  const usedGroups = groups.filter((group) =>
+    group.tableIds.some((id) => b.tables.includes(id)) &&
+    group.tableIds.every((id) => tables.some((table) => table.id === id)),
+  );
+  if (!usedGroups.length) return result;
+  const seating = configureSeating(
+    tables,
+    groups,
+    frame?.room ?? roomOf(s),
+    s.settings.clearance,
+  );
+  const assemblies: AssemblySnapshot[] = usedGroups.map((group) => ({
+    ...structuredClone(group),
+    tables: group.tableIds.map((id) => {
+      const { x, y, w, h, seats, rotation } = tables.find((table) => table.id === id)!;
+      return { id, x, y, w, h, seats, rotation };
+    }),
+    seatSlots: group.tableIds.flatMap((tableId) =>
+      (seating[tableId] ?? []).map(({ x, y, w, h, side }) => ({
+        tableId,
+        x: x + w / 2,
+        y: y + h / 2,
+        side,
+      })),
+    ),
+  }));
+  return { ...result, assemblies };
 }
 export function initializeOperations(
   state: AppState,
@@ -149,6 +198,12 @@ export function recordTransition(
       // An operation can release an active constraint that prevented opening this turn.
     }
   }
+  const baseline = captureLayout(beforeInView);
+  const updatedLayout = captureLayout(after);
+  const recordMovement = beforeInView.layoutDate === after.layoutDate &&
+    beforeInView.layoutTime === after.layoutTime &&
+    !sameServiceLayout(baseline, updatedLayout);
+  const snapshotBefore = recordMovement ? beforeInView : before;
   const history = [...before.history!];
   const append = (event: Omit<HistoryEntry, "id" | "at" | "effectiveAt">) =>
     history.push({
@@ -170,33 +225,27 @@ export function recordTransition(
     const oldSnapshot = old
       ? ["completed", "cancelled"].includes(old.status) && frozen
         ? { ...structuredClone(frozen), booking: structuredClone(old) }
-        : bookingSnapshot(before, old)
+        : bookingSnapshot(snapshotBefore, old, recordMovement)
       : undefined;
-    let newSnapshot = current ? bookingSnapshot(after, current) : undefined;
-    if (
-      newSnapshot &&
-      current &&
-      ["completed", "cancelled"].includes(current.status) &&
-      ((!old && frozen) ||
-        (old && ["completed", "cancelled"].includes(old.status)))
-    )
-      newSnapshot = {
-        ...newSnapshot,
-        resources: structuredClone((oldSnapshot ?? frozen)!.resources),
-      };
-    // Cancellation clears live assignments; the archive keeps their last attribution.
-    if (
-      newSnapshot &&
-      !newSnapshot.resources.length &&
-      oldSnapshot?.resources.length &&
-      current?.status === "cancelled"
-    )
-      newSnapshot = { ...newSnapshot, resources: oldSnapshot.resources };
+    let newSnapshot = current ? bookingSnapshot(after, current, recordMovement) : undefined;
+    if (newSnapshot && current && ["completed", "cancelled"].includes(current.status)) {
+      const prior =
+        !old
+          ? frozen
+          : ["completed", "cancelled"].includes(old.status) ||
+              (current.status === "cancelled" && oldSnapshot?.resources.length)
+            ? oldSnapshot
+            : undefined;
+      // Closed attribution survives geometry changes, cancellations, and exact undo.
+      if (prior)
+        newSnapshot = { ...structuredClone(prior), booking: structuredClone(current) };
+    }
     const bookingChanged = !equal(old, current);
     const attributionChanged =
       current &&
       !["completed", "cancelled"].includes(current.status) &&
-      !equal(oldSnapshot?.resources, newSnapshot?.resources);
+      (!equal(oldSnapshot?.resources, newSnapshot?.resources) ||
+        !equal(oldSnapshot?.assemblies, newSnapshot?.assemblies));
     if (!bookingChanged && !attributionChanged) continue;
     const wasDeleted = history.some(
       (e) =>
@@ -249,7 +298,6 @@ export function recordTransition(
     !equal(before.serviceLayouts, recorded.serviceLayouts)
   )
     return recorded;
-  const baseline = captureLayout(beforeInView);
   if (!recorded.serviceTimeline?.[recorded.layoutDate]?.length) {
     return rememberServiceLayout(
       recorded,
@@ -261,7 +309,7 @@ export function recordTransition(
     beforeInView.layoutTime !== recorded.layoutTime
   )
     return recorded;
-  return sameServiceLayout(baseline, captureLayout(recorded))
+  return sameServiceLayout(baseline, updatedLayout)
     ? recorded
     : rememberServiceLayout(recorded, baseline);
 }
@@ -296,6 +344,52 @@ export function bookingArchive(s: AppState): ArchiveRow[] {
       stamp(b.booking.date, b.booking.time) -
       stamp(a.booking.date, a.booking.time),
   );
+}
+function usesTable(snap: BookingSnapshot | undefined, tableId: string): snap is BookingSnapshot {
+  return !!snap && (
+    snap.booking.tables.includes(tableId) ||
+    snap.resources.some((resource) => resource.id === tableId) ||
+    (snap.assemblies ?? []).some((assembly) => assembly.tableIds.includes(tableId))
+  );
+}
+
+export function tableBookingAgenda(
+  state: AppState,
+  tableId: string,
+  date: string,
+  time: number,
+) {
+  const start = (b: Booking) => stamp(b.date, b.time);
+  const now = stamp(date, time);
+  const assigned = state.bookings
+    .filter((b) =>
+      b.status !== "pending" && b.status !== "cancelled" &&
+      bookingTableIds(state, b).includes(tableId),
+    )
+    .sort((a, b) => start(a) - start(b));
+  const service = assigned.filter((b) => {
+    const day = bookingServiceDate(b);
+    return day === date ||
+      (day < date && b.status === "seated" && (b.seatedAt ?? start(b)) <= now);
+  });
+  const next = assigned.filter((b) =>
+    (b.status === "confirmed" || b.status === "arrived") && bookingServiceDate(b) > date,
+  );
+  const byBooking = new Map<string, { events: HistoryEntry[]; last?: BookingSnapshot }>();
+  for (const event of state.history ?? []) {
+    if (event.target !== "booking") continue;
+    const track = byBooking.get(event.entityId) ?? { events: [] as HistoryEntry[], last: undefined };
+    track.events.push(event);
+    if (usesTable(event.after, tableId)) track.last = event.after;
+    else if (usesTable(event.before, tableId)) track.last = event.before;
+    byBooking.set(event.entityId, track);
+  }
+  const history = bookingArchive(state).flatMap((row) => {
+    const track = byBooking.get(row.booking.id);
+    const lastAssignment = usesTable(row, tableId) ? row : track?.last;
+    return lastAssignment ? [{ row, lastAssignment, events: track?.events ?? [] }] : [];
+  });
+  return { service, next, history };
 }
 export interface ArchiveFilter {
   from: string;

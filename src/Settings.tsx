@@ -5,6 +5,7 @@ import { ZONES } from "./types";
 import { restaurantConfig } from "./restaurant.config";
 import { metres, roomOf } from "./room";
 import { useUnsavedChanges } from "./Modal";
+import { tableModelError, tableModelMeasurements } from "./inventory";
 export function Settings({
   state,
   onSave,
@@ -30,6 +31,11 @@ export function Settings({
           onSubmit={(e) => {
             e.preventDefault();
             try {
+              const issue = tableModelError(
+                s,
+                state.tables.some((table) => table.seatProfile !== undefined),
+              );
+              if (issue) throw Error(issue);
               onSave(s);
               setError("");
             } catch (e) {
@@ -88,6 +94,32 @@ export function Settings({
               controllate rispetto alla disposizione attuale.
             </small>
           </label>
+          <div className="stripe-settings">
+            <h3>Misure per i profili tavolo</h3>
+            <p>
+              Salva tutte e tre le misure per attivare i profili quadrato e
+              rettangolare. Il modulo si applica ai tavoli creati o convertiti.
+            </p>
+            {tableModelMeasurements.map(({ key, label, min, max }) => (
+              <label className="form-field" key={key}>
+                {label} (cm)
+                <input
+                  type="number"
+                  min={min}
+                  max={max}
+                  step="1"
+                  value={s[key] ?? ""}
+                  onChange={(event) => {
+                    const input = event.currentTarget;
+                    setS({
+                      ...s,
+                      [key]: input.value === "" ? undefined : input.valueAsNumber,
+                    });
+                  }}
+                />
+              </label>
+            ))}
+          </div>
           <div className="stripe-settings">
             <h3>Bande dei tavoli per preferenza</h3>
             <p>

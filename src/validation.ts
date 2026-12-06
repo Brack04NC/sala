@@ -3,6 +3,7 @@ import { stamp } from "./time";
 import { validateRoom, roomOf } from "./room";
 import { validLayout } from "./geometry";
 import { validateBookings } from "./engine";
+import { matchesTableProfile, tableModelError } from "./inventory";
 
 const object = (v: unknown): v is Record<string, any> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -20,6 +21,18 @@ const statuses = new Set([
   "cancelled",
 ]);
 const zones = new Set(["any", "window", "inner"]);
+const sides = new Set(["north", "east", "south", "west"]);
+function validateSeatingModes(value: unknown, tableIds: string[]) {
+  if (
+    value !== undefined &&
+    (!object(value) ||
+      Object.entries(value).some(
+        ([id, mode]) => !tableIds.includes(id) ||
+          (mode !== "long-sides" && mode !== "long-sides-with-head"),
+      ))
+  )
+    throw Error("Disposizione delle sedute non valida.");
+}
 function booking(b: any) {
   if (
     !object(b) ||
@@ -69,7 +82,13 @@ function table(t: any) {
     t.w < 30 ||
     t.h < 30 ||
     typeof t.locked !== "boolean" ||
-    !zones.has(t.zone)
+    !zones.has(t.zone) ||
+    !matchesTableProfile({
+      w: t.w,
+      h: t.h,
+      seats: t.seats,
+      seatProfile: t.seatProfile,
+    })
   )
     throw Error("Tavolo non valido.");
 }
@@ -78,6 +97,46 @@ function snapshot(s: any) {
     throw Error("Istantanea storica non valida.");
   booking(s.booking);
   s.resources.forEach(resource);
+  if (s.assemblies === undefined) return;
+  if (!Array.isArray(s.assemblies))
+    throw Error("Composizioni storiche non valide.");
+  for (const group of s.assemblies) {
+    if (
+      !object(group) ||
+      typeof group.id !== "string" ||
+      typeof group.label !== "string" ||
+      !Number.isInteger(group.capacity) ||
+      group.capacity < 1 ||
+      !strings(group.tableIds) ||
+      group.tableIds.length < 2 ||
+      !unique(group.tableIds) ||
+      !Array.isArray(group.tables) ||
+      group.tables.length !== group.tableIds.length ||
+      group.tables.some(
+        (member) =>
+          !object(member) ||
+          !group.tableIds.includes(member.id) ||
+          !["x", "y", "w", "h", "seats", "rotation"].every((key) => finite(member[key])) ||
+          member.w < 30 ||
+          member.h < 30 ||
+          !Number.isInteger(member.seats) ||
+          member.seats < 1 ||
+          member.seats > 24,
+      ) ||
+      !unique(group.tables.map((member) => member.id)) ||
+      !Array.isArray(group.seatSlots) ||
+      group.seatSlots.some(
+        (slot) =>
+          !object(slot) ||
+          !group.tableIds.includes(slot.tableId) ||
+          !finite(slot.x) ||
+          !finite(slot.y) ||
+          !sides.has(slot.side),
+      )
+    )
+      throw Error("Composizione storica non valida.");
+    validateSeatingModes(group.seating, group.tableIds);
+  }
 }
 function resource(r: any) {
   if (
@@ -143,6 +202,7 @@ export function validateArchive(
         g.tableIds.some((id) => !known.has(id) || used.has(id))
       )
         throw Error("Composizione con riferimenti mancanti o duplicati.");
+      validateSeatingModes(g.seating, g.tableIds);
       g.tableIds.forEach((id) => used.add(id));
     }
   };
@@ -157,6 +217,11 @@ export function validateArchive(
     s.settings.reset < 0
   )
     throw Error("Impostazioni operative non valide.");
+  const tableModelIssue = tableModelError(
+    s.settings,
+    s.tables.some((table: { seatProfile?: string }) => table.seatProfile !== undefined),
+  );
+  if (tableModelIssue) throw Error(tableModelIssue);
   if (
     s.settings.zoneStripes !== undefined &&
     (!object(s.settings.zoneStripes) ||
@@ -240,6 +305,8 @@ export function validateArchive(
     }
     if (f.layoutFrom !== undefined && !finite(f.layoutFrom))
       throw Error("Decorrenza non valida.");
+    if (f.manualMoveIds !== undefined && !strings(f.manualMoveIds))
+      throw Error("Autorizzazioni di spostamento non valide.");
   };
   if (s.defaultLayout) frame(s.defaultLayout);
   for (const key of ["serviceLayouts", "serviceTimeline"])
@@ -273,6 +340,8 @@ export function validateArchive(
     if (bookingsError) throw Error(bookingsError);
   }
   if (s.layoutDate !== undefined) stamp(s.layoutDate, 720);
+  if (s.layoutManualMoveIds !== undefined && !strings(s.layoutManualMoveIds))
+    throw Error("Autorizzazioni di spostamento non valide.");
   if (
     s.layoutTime !== undefined &&
     (!Number.isInteger(s.layoutTime) || s.layoutTime < 0 || s.layoutTime > 2880)
