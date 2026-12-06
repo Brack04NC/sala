@@ -1,0 +1,6 @@
+SALA-01: nel dominio, dopo restore rev1000/0 prenotazioni, lo stato precedente salva rev1/6 prenotazioni.
+SALA-04: il ripristino dallo Storico conferma la prenotazione e conserva entrambi gli istanti effettivi anche nel backup.
+SALA-06: stessa colonna accettata senza il frame storico e rifiutata quando il frame contiene il servizio concluso.
+SALA-10 parziale: il frame viene correttamente proiettato a 60×100 nella vista, ma il validatore lo verifica come 100×60 e rifiuta il cambio.
+Passaggi: bozza e backup accettano il tavolo in (100,100). T1: passaggio per gli ospiti di 52 cm, servono 60 cm.
+Recovery: i byte dell’archivio illeggibile sopravvivono al reset, la conversione in backup JSON fallisce.

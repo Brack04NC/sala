@@ -1,0 +1,796 @@
+{
+  "version": "156.0.8078.79",
+  "key": "bbfda91",
+  "testedAt": "2026-12-06T12:47:24.740Z",
+  "scenarios": [
+    {
+      "width": 320,
+      "height": 640,
+      "errors": [],
+      "routes": [
+        {
+          "route": "Sala",
+          "viewport": 320,
+          "inner": 320,
+          "scrollWidth": 320,
+          "visualViewportWidth": 320,
+          "heading": "La sala, al suo posto.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "reservation-list",
+              "data": [
+                288,
+                299
+              ]
+            }
+          ],
+          "focus": "Sala",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Prenotazioni",
+          "viewport": 320,
+          "inner": 320,
+          "scrollWidth": 320,
+          "visualViewportWidth": 320,
+          "heading": "Ogni ospite, il suo tempo.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "day-calendar-scroll",
+              "data": [
+                288,
+                776
+              ]
+            }
+          ],
+          "focus": "Prenotazioni",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Squadra e zone",
+          "viewport": 320,
+          "inner": 320,
+          "scrollWidth": 320,
+          "visualViewportWidth": 320,
+          "heading": "Il servizio, fatto insieme.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "table-scroll",
+              "data": [
+                252,
+                710
+              ]
+            }
+          ],
+          "focus": "Squadra e zone",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Storico",
+          "viewport": 320,
+          "inner": 320,
+          "scrollWidth": 320,
+          "visualViewportWidth": 320,
+          "heading": "La memoria dell’accoglienza.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "table-scroll",
+              "data": [
+                288,
+                830
+              ]
+            }
+          ],
+          "focus": "Storico",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Statistiche",
+          "viewport": 320,
+          "inner": 320,
+          "scrollWidth": 320,
+          "visualViewportWidth": 320,
+          "heading": "Conosci il tuo servizio.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "hour-chart",
+              "data": [
+                250,
+                547
+              ]
+            }
+          ],
+          "focus": "Statistiche",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Impostazioni",
+          "viewport": 320,
+          "inner": 320,
+          "scrollWidth": 320,
+          "visualViewportWidth": 320,
+          "heading": "Una sala fatta per te.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Impostazioni",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        }
+      ],
+      "navigation": [
+        {
+          "name": "Sala",
+          "box": [
+            0,
+            581,
+            53,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 16.46875,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Prenotazioni",
+          "box": [
+            53,
+            581,
+            53,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 44.484375,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Squadra e zone",
+          "box": [
+            107,
+            581,
+            53,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 36.921875,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Storico",
+          "box": [
+            160,
+            581,
+            53,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 24.90625,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Statistiche",
+          "box": [
+            213,
+            581,
+            53,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 36.90625,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Impostazioni",
+          "box": [
+            267,
+            581,
+            53,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 44.921875,
+          "labelOverlaps": false
+        }
+      ],
+      "guide": {
+        "visibleGuide": 0,
+        "visibleHowItWorks": 0,
+        "renderedHelpButtons": 1,
+        "topbarHelpDisplay": "none",
+        "sidebarHelpDisplay": "none"
+      },
+      "roomEditor": {
+        "selected": "true",
+        "name": "Colonna 2",
+        "undoEnabled": true,
+        "redoEnabled": true,
+        "restored": 1,
+        "discarded": true
+      },
+      "routeChangeFromBottom": {
+        "before": 5164,
+        "after": {
+          "focus": "Storico",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        "nextTab": {
+          "focus": "Statistiche",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        }
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "errors": [],
+      "routes": [
+        {
+          "route": "Sala",
+          "viewport": 390,
+          "inner": 390,
+          "scrollWidth": 390,
+          "visualViewportWidth": 390,
+          "heading": "La sala, al suo posto.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Sala",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Prenotazioni",
+          "viewport": 390,
+          "inner": 390,
+          "scrollWidth": 390,
+          "visualViewportWidth": 390,
+          "heading": "Ogni ospite, il suo tempo.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "day-calendar-scroll",
+              "data": [
+                358,
+                776
+              ]
+            }
+          ],
+          "focus": "Prenotazioni",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Squadra e zone",
+          "viewport": 390,
+          "inner": 390,
+          "scrollWidth": 390,
+          "visualViewportWidth": 390,
+          "heading": "Il servizio, fatto insieme.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "table-scroll",
+              "data": [
+                322,
+                710
+              ]
+            }
+          ],
+          "focus": "Squadra e zone",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Storico",
+          "viewport": 390,
+          "inner": 390,
+          "scrollWidth": 390,
+          "visualViewportWidth": 390,
+          "heading": "La memoria dell’accoglienza.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "table-scroll",
+              "data": [
+                358,
+                830
+              ]
+            }
+          ],
+          "focus": "Storico",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Statistiche",
+          "viewport": 390,
+          "inner": 390,
+          "scrollWidth": 390,
+          "visualViewportWidth": 390,
+          "heading": "Conosci il tuo servizio.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [
+            {
+              "class": "hour-chart",
+              "data": [
+                320,
+                547
+              ]
+            }
+          ],
+          "focus": "Statistiche",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Impostazioni",
+          "viewport": 390,
+          "inner": 390,
+          "scrollWidth": 390,
+          "visualViewportWidth": 390,
+          "heading": "Una sala fatta per te.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Impostazioni",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        }
+      ],
+      "navigation": [
+        {
+          "name": "Sala",
+          "box": [
+            0,
+            785,
+            65,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 16.46875,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Prenotazioni",
+          "box": [
+            65,
+            785,
+            65,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 44.484375,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Squadra e zone",
+          "box": [
+            130,
+            785,
+            65,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 56.5,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Storico",
+          "box": [
+            195,
+            785,
+            65,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 24.90625,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Statistiche",
+          "box": [
+            260,
+            785,
+            65,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 36.90625,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Impostazioni",
+          "box": [
+            325,
+            785,
+            65,
+            58
+          ],
+          "centerTargetsIt": true,
+          "font": "8px",
+          "labelWidth": 44.921875,
+          "labelOverlaps": false
+        }
+      ],
+      "guide": {
+        "visibleGuide": 0,
+        "visibleHowItWorks": 0,
+        "renderedHelpButtons": 1,
+        "topbarHelpDisplay": "none",
+        "sidebarHelpDisplay": "none"
+      },
+      "roomEditor": {
+        "selected": "true",
+        "name": "Colonna 2",
+        "undoEnabled": true,
+        "redoEnabled": true,
+        "restored": 1,
+        "discarded": true
+      },
+      "routeChangeFromBottom": {
+        "before": 4884,
+        "after": {
+          "focus": "Storico",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        "nextTab": {
+          "focus": "Statistiche",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        }
+      }
+    },
+    {
+      "width": 1280,
+      "height": 800,
+      "errors": [],
+      "routes": [
+        {
+          "route": "Sala",
+          "viewport": 1280,
+          "inner": 1280,
+          "scrollWidth": 1280,
+          "visualViewportWidth": 1280,
+          "heading": "La sala, al suo posto.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Sala",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Prenotazioni",
+          "viewport": 1280,
+          "inner": 1280,
+          "scrollWidth": 1280,
+          "visualViewportWidth": 1280,
+          "heading": "Ogni ospite, il suo tempo.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Prenotazioni",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Squadra e zone",
+          "viewport": 1280,
+          "inner": 1280,
+          "scrollWidth": 1280,
+          "visualViewportWidth": 1280,
+          "heading": "Il servizio, fatto insieme.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Squadra e zone",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Storico",
+          "viewport": 1280,
+          "inner": 1280,
+          "scrollWidth": 1280,
+          "visualViewportWidth": 1280,
+          "heading": "La memoria dell’accoglienza.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Storico",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Statistiche",
+          "viewport": 1280,
+          "inner": 1280,
+          "scrollWidth": 1280,
+          "visualViewportWidth": 1280,
+          "heading": "Conosci il tuo servizio.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Statistiche",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        {
+          "route": "Impostazioni",
+          "viewport": 1280,
+          "inner": 1280,
+          "scrollWidth": 1280,
+          "visualViewportWidth": 1280,
+          "heading": "Una sala fatta per te.",
+          "active": null,
+          "ariaPressed": null,
+          "overflow": [],
+          "scrollers": [],
+          "focus": "Impostazioni",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        }
+      ],
+      "navigation": [
+        {
+          "name": "Sala",
+          "box": [
+            17,
+            181,
+            185,
+            41
+          ],
+          "centerTargetsIt": true,
+          "font": "13px",
+          "labelWidth": 26.75,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Prenotazioni",
+          "box": [
+            17,
+            226,
+            185,
+            41
+          ],
+          "centerTargetsIt": true,
+          "font": "13px",
+          "labelWidth": 72.28125,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Squadra e zone",
+          "box": [
+            17,
+            271,
+            185,
+            41
+          ],
+          "centerTargetsIt": true,
+          "font": "13px",
+          "labelWidth": 91.796875,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Storico",
+          "box": [
+            17,
+            316,
+            185,
+            41
+          ],
+          "centerTargetsIt": true,
+          "font": "13px",
+          "labelWidth": 40.46875,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Statistiche",
+          "box": [
+            17,
+            361,
+            185,
+            41
+          ],
+          "centerTargetsIt": true,
+          "font": "13px",
+          "labelWidth": 59.984375,
+          "labelOverlaps": false
+        },
+        {
+          "name": "Impostazioni",
+          "box": [
+            17,
+            406,
+            185,
+            41
+          ],
+          "centerTargetsIt": true,
+          "font": "13px",
+          "labelWidth": 72.984375,
+          "labelOverlaps": false
+        }
+      ],
+      "guide": {
+        "focusPath": [
+          {
+            "focus": "Chiudi guida",
+            "tag": "BUTTON",
+            "scroll": 0,
+            "title": "Sala · Osteria del Borgo | Risto",
+            "url": "/",
+            "historyLength": 2
+          },
+          {
+            "focus": "Entra in sala",
+            "tag": "BUTTON",
+            "scroll": 0,
+            "title": "Sala · Osteria del Borgo | Risto",
+            "url": "/",
+            "historyLength": 2
+          },
+          {
+            "focus": "Chiudi guida",
+            "tag": "BUTTON",
+            "scroll": 0,
+            "title": "Sala · Osteria del Borgo | Risto",
+            "url": "/",
+            "historyLength": 2
+          },
+          {
+            "focus": "Entra in sala",
+            "tag": "BUTTON",
+            "scroll": 0,
+            "title": "Sala · Osteria del Borgo | Risto",
+            "url": "/",
+            "historyLength": 2
+          },
+          {
+            "focus": "Guida",
+            "tag": "BUTTON",
+            "scroll": 0,
+            "title": "Sala · Osteria del Borgo | Risto",
+            "url": "/",
+            "historyLength": 2
+          }
+        ],
+        "closed": true
+      },
+      "routeChangeFromBottom": {
+        "before": 3405,
+        "after": {
+          "focus": "Storico",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        },
+        "nextTab": {
+          "focus": "Statistiche",
+          "tag": "BUTTON",
+          "scroll": 0,
+          "title": "Sala · Osteria del Borgo | Risto",
+          "url": "/",
+          "historyLength": 2
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "count": 4,
+  "original": "Proposta 2 · Tavolo singolo\nMeno tavoli da spostare\nQ1\n4 posti per 4 ospiti\n0 da spostare · 3 tavoli liberi\nPassaggio minimo 132 cm\nIngombro 3,1 m²",
+  "initialCounts": "4 / 4 posti utilizzabili\n132 cm passaggio minimo",
+  "originalTables": [
+    "Q1"
+  ],
+  "edited": "Proposta 2 · Tavolo singolo\nBozza modificata\nQ1\n4 posti per 4 ospiti\n0 da spostare · 3 tavoli liberi\nPassaggio minimo 132 cm\nIngombro 3,1 m²",
+  "editedCounts": "6 / 4 posti utilizzabili\n+3 sui tavoli aggiunti\n-1 sulla base\n2 non utilizzabili\n152 cm passaggio minimo",
+  "editedTables": [
+    "Q1",
+    "Q2"
+  ],
+  "confirm": true,
+  "homeChecked": "Disposizione attuale",
+  "endChecked": "Proposta 3 · Tavolo singolo\nMeno tavoli da spostare\nQ2\n4 posti per 4 ospiti\n0 da spostare · 3 tavoli liberi\nPassaggio minimo 132 cm\nIngombro 3,1 m²",
+  "editedAfterSwitch": "Proposta 2 · Tavolo singolo\nBozza modificata\nQ1\n4 posti per 4 ospiti\n0 da spostare · 3 tavoli liberi\nPassaggio minimo 132 cm\nIngombro 3,1 m²",
+  "summaryAfterSwitch": "6 / 4 posti utilizzabili\n+3 sui tavoli aggiunti\n-1 sulla base\n2 non utilizzabili\n152 cm passaggio minimo",
+  "messages": []
+}

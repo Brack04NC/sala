@@ -1,0 +1,81 @@
+{
+  "checked_at_utc": "2026-12-06T12:47:08.250132+00:00",
+  "local_head": "bbfda9100aec7ade52363fe681165af4369e475c",
+  "sites_public_url": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/",
+  "project_association": {
+    "checkout_file": ".openai/hosting.json",
+    "delivery_report": "Sala-verifiche-v15.md, riga 54"
+  },
+  "comparisons": [
+    {
+      "url": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/assets/index-BtSJ-8Ke.css",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "asset": "assets/index-BtSJ-8Ke.css",
+      "published_bytes": 84073,
+      "published_sha256": "8dedfe3797358ff4adb227ff04a7050fa151110ccaa33c3bcac04bc47caf0058",
+      "archive_bytes": 84073,
+      "archive_sha256": "8dedfe3797358ff4adb227ff04a7050fa151110ccaa33c3bcac04bc47caf0058",
+      "equal": true
+    },
+    {
+      "url": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/assets/index-CcFhzzws.js",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "asset": "assets/index-CcFhzzws.js",
+      "published_bytes": 441130,
+      "published_sha256": "9140d72182f3cd667ce2e0d74328807e1cb326fc86125353d7d37537713a1d1d",
+      "archive_bytes": 441130,
+      "archive_sha256": "9140d72182f3cd667ce2e0d74328807e1cb326fc86125353d7d37537713a1d1d",
+      "equal": true
+    },
+    {
+      "url": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/assets/planner.worker-BN0doL-o.js",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "asset": "assets/planner.worker-BN0doL-o.js",
+      "published_bytes": 23906,
+      "published_sha256": "af66c0721606c9caed1ce2ce6959010d290b4097859651e918e454945f12ccc7",
+      "archive_bytes": 23906,
+      "archive_sha256": "af66c0721606c9caed1ce2ce6959010d290b4097859651e918e454945f12ccc7",
+      "equal": true
+    },
+    {
+      "url": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/favicon.svg",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "asset": "favicon.svg",
+      "published_bytes": 298,
+      "published_sha256": "722937013c1730e50e8a1887f8223493c1b63b991c050ddb5ffeae2a41064673",
+      "archive_bytes": 298,
+      "archive_sha256": "722937013c1730e50e8a1887f8223493c1b63b991c050ddb5ffeae2a41064673",
+      "equal": true
+    },
+    {
+      "url": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "asset": "index.html",
+      "published_bytes": 683,
+      "published_sha256": "0a012a1edd75ab7431b61486d87a8192149f4ca9b32c01769f91ce2392697e55",
+      "archive_bytes": 683,
+      "archive_sha256": "0a012a1edd75ab7431b61486d87a8192149f4ca9b32c01769f91ce2392697e55",
+      "equal": true
+    }
+  ]
+}

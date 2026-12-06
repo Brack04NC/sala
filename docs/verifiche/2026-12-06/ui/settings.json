@@ -1,0 +1,34 @@
+{
+  "label": "Codice colore bande Lato finestre",
+  "previous": "#5c8fd4",
+  "restoredHex": "#5c8fd4",
+  "rejected": "Inserisci colori esadecimali validi, ad esempio #2070d0.",
+  "staleAlerts": [
+    "Inserisci colori esadecimali validi, ad esempio #2070d0."
+  ],
+  "dirtyAfterDiscard": "Impostazioni aggiornate",
+  "discardUnchanged": true,
+  "dialogMessage": "Ci sono modifiche non salvate: impostazioni operative. Vuoi scartarle e continuare?",
+  "before": "90",
+  "desired": "105",
+  "saved": 105,
+  "persisted": "105",
+  "backupName": "Sala-backup-2026-12-06.json",
+  "badBackup": "Formato o versione del backup non supportata.",
+  "preview": "Ripristinare questo backup?\n\n6 prenotazioni · 19 tavoli · 25 eventi storici.\n\nL’archivio attuale sarà sostituito integralmente. Prima viene conservata una copia recuperabile. Le bozze aperte saranno scartate.\n\nAnnulla\nConferma ripristino",
+  "cancelUnchanged": true,
+  "messages": [
+    [
+      "warning",
+      "The specified value \"errore\" does not conform to the required format.  The value must be a valid CSS color."
+    ],
+    [
+      "warning",
+      "The specified value \"errore\" does not conform to the required format.  The value must be a valid CSS color."
+    ],
+    [
+      "warning",
+      "The specified value \"errore\" does not conform to the required format.  The value must be a valid CSS color."
+    ]
+  ]
+}

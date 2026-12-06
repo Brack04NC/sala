@@ -1,0 +1,19 @@
+{
+  "url": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/",
+  "checkedAt": "2026-12-06T12:47:28.559Z",
+  "errors": [],
+  "status": 200,
+  "finalUrl": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/",
+  "title": "Sala · Osteria del Borgo | Risto",
+  "menu": [
+    "Sala",
+    "Prenotazioni10",
+    "Squadra e zone",
+    "Storico",
+    "Statistiche",
+    "Impostazioni"
+  ],
+  "assemblyOptions": 0,
+  "bookingDialog": true,
+  "bookingDialogClosable": true
+}

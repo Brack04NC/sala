@@ -1,0 +1,24 @@
+{
+  "rowCount": 6,
+  "matchedCSV": "storico-prenotazioni.csv",
+  "csvLineCount": 2,
+  "timelineOpen": "Stato importato06 dic 2026, 13:46\nSTATO DISPONIBILE\n2026-12-06 · 19:00 · 45 persone\n\nConfermata · T1, T2, T3, T4, T5, T6, T7, T8, T9\n\nSala interna · Non assegnato\n\nTavolata a L · 49 posti effettivi\n\nT1 · 66 × 132 cm · 90° · 3 sedute (1 in alto, 2 a sinistra)\nT2 · 66 × 132 cm · 90° · 6 sedute (3 a destra, 3 a sinistra)\nT3 · 66 × 132 cm · 90° · 6 sedute (3 a destra, 3 a sinistra)\nT4 · 66 × 132 cm · 90° · 6 sedute (3 a destra, 3 a sinistra)\nT5 · 66 × 132 cm · 90° · 6 sedute (3 a destra, 3 a sinistra)\nT6 · 66 × 132 cm · 90° · 7 sedute (3 a destra, 1 in basso, 3 a sinistra)\nT7 · 132 × 66 cm · 0° · 3 sedute (2 in alto, 1 in basso)\nT8 · 132 × 66 cm · 0° · 6 sedute (3 in alto, 3 in basso)\nT9 · 132 × 66 cm · 0° · 6 sedute (3 in alto, 3 in basso)",
+  "focusReturned": true,
+  "dates": [
+    "2026-12-06"
+  ],
+  "frames": [
+    "00:00 → fine servizio"
+  ],
+  "historical": "7 m\n10 m\n1 m\nARMADIO\nPASSAGGIO LATO ARMADIO\nT1\n6 posti\nT2\n6 posti\nT3\n6 posti\nT4\n6 posti\nT5\n6 posti\nT6\n6 posti\nT7\n6 posti\nT8\n6 posti\nT9\n6 posti\nT10\n4 posti\nT11\n4 posti\nT12\n4 posti\nT13\n4 posti\nT14\n4 posti\nT15\n4 posti\nT16\n4 posti\nT17\n4 posti\nT18\n4 posti\nT19\n4 posti\n\n19 tavoli · 4 composizioni · nessuna modifica alla sala corrente.",
+  "dateError": [
+    "La data finale deve seguire quella iniziale."
+  ],
+  "tableEvents": [
+    "T19 · stato importato\n06 dic 2026, 13:46\n\nRiferimento servizio: 06 dic 2026, 13:46\n\nT19 · Sala interna · Non assegnato",
+    "Luca Ferrari · stato importato\n06 dic 2026, 13:46\n\n2026-12-06 · 19:30 · 8 persone · Confermata\n\nT16, T17, T18, T19 · Sala interna · Non assegnato"
+  ],
+  "eventsCSV": "storico-tavoli.csv",
+  "eventsLines": 3,
+  "messages": []
+}

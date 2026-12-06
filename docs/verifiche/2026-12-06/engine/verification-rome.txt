@@ -1,0 +1,16 @@
+✔ FINDING: late seating accepts a physically dismantled scheduled assembly after midnight (22.118202ms)
+✔ FINDING: normal geometry saves can persist a corridor narrower than the configured passages (10.804773ms)
+✔ FINDING: booking alternatives reject a position-locked table that normal save can assign (2.419766ms)
+✔ SALA-02 fixed: notes do not fabricate timestamps for completed and seated legacy records (2.376691ms)
+✔ SALA-05 fixed: late automatic seating selects a free table and refuses when none is free (0.836166ms)
+✔ SALA-08 remains: confirming after early release prevents a later correction of the first service (0.835295ms)
+✔ SALA-09 remains: chart shows a false beginning for reset at spring daylight saving (0.652022ms)
+✔ PASS: the real 45-place comparison keeps head seat, geometry and other bookings (730.680881ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 789.911032

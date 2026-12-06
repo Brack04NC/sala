@@ -1,0 +1,623 @@
+[
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "label": "Sala",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 53,
+        "examples": [
+          {
+            "target": [
+              ".breadcrumbs"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.88 (foreground color: #748568, background color: #fcfdfb, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".save-indicator"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.88 (foreground color: #748568, background color: #fcfdfb, font size: 6.8pt (9px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".avatar"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.52 (foreground color: #7d8062, background color: #f2eee2, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".eyebrow"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.91 (foreground color: #6f825f, background color: #f7f8f4, font size: 5.3pt (7px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "label": "Modulo prenotazione",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 18,
+        "examples": [
+          {
+            "target": [
+              ".modal > .eyebrow"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.17 (foreground color: #6f825f, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".modal > p"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.07 (foreground color: #839a70, background color: #ffffff, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "form > .form-field:nth-child(1)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.02 (foreground color: #6e865a, background color: #ffffff, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".form-row:nth-child(2) > .form-field:nth-child(1)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.02 (foreground color: #6e865a, background color: #ffffff, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "label": "Confronto tavolate",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": []
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "label": "Prenotazioni",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 29,
+        "examples": [
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Squadra e zone\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Storico\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Statistiche\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "label": "Squadra e zone",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 40,
+        "examples": [
+          {
+            "target": [
+              "button[aria-label=\"Sala\"] > span:nth-child(2)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".active > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Storico\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Statistiche\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "label": "Storico",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 53,
+        "examples": [
+          {
+            "target": [
+              "button[aria-label=\"Sala\"] > span:nth-child(2)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.44 (foreground color: #6d7c63, background color: #fefffe, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Storico\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.44 (foreground color: #6d7c63, background color: #fefffe, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Statistiche\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.44 (foreground color: #6d7c63, background color: #fefffe, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "label": "Statistiche",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 44,
+        "examples": [
+          {
+            "target": [
+              "button[aria-label=\"Sala\"] > span:nth-child(2)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.44 (foreground color: #6d7c63, background color: #fefffe, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.44 (foreground color: #6d7c63, background color: #fefffe, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Squadra e zone\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.44 (foreground color: #6d7c63, background color: #fefffe, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".active > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.44 (foreground color: #6d7c63, background color: #fefffe, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      },
+      {
+        "id": "scrollable-region-focusable",
+        "impact": "serious",
+        "count": 1,
+        "examples": [
+          {
+            "target": [
+              ".hour-chart"
+            ],
+            "summary": "Fix any of the following:\n  Element should have focusable content\n  Element should be focusable"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "label": "Impostazioni",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 134,
+        "examples": [
+          {
+            "target": [
+              "button[aria-label=\"Sala\"] > span:nth-child(2)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Squadra e zone\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Storico\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "label": "Sala",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 75,
+        "examples": [
+          {
+            "target": [
+              ".workspace > div > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.87 (foreground color: #78866c, background color: #ffffff, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".nav-label"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.72 (foreground color: #7a8970, background color: #ffffff, font size: 6.8pt (9px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Squadra e zone\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "label": "Modulo prenotazione",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 18,
+        "examples": [
+          {
+            "target": [
+              ".modal > .eyebrow"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.17 (foreground color: #6f825f, background color: #ffffff, font size: 6.0pt (8px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".modal > p"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.07 (foreground color: #839a70, background color: #ffffff, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "form > .form-field:nth-child(1)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.02 (foreground color: #6e865a, background color: #ffffff, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".form-row:nth-child(2) > .form-field:nth-child(1)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.02 (foreground color: #6e865a, background color: #ffffff, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "label": "Confronto tavolate",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": []
+  },
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "label": "Prenotazioni",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 39,
+        "examples": [
+          {
+            "target": [
+              ".workspace > div > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.87 (foreground color: #78866c, background color: #ffffff, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".nav-label"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.72 (foreground color: #7a8970, background color: #ffffff, font size: 6.8pt (9px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Squadra e zone\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "label": "Squadra e zone",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 66,
+        "examples": [
+          {
+            "target": [
+              ".workspace > div > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.87 (foreground color: #78866c, background color: #ffffff, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".nav-label"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.72 (foreground color: #7a8970, background color: #ffffff, font size: 6.8pt (9px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Sala\"] > span:nth-child(2)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".active > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "label": "Storico",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 85,
+        "examples": [
+          {
+            "target": [
+              ".workspace > div > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.87 (foreground color: #78866c, background color: #ffffff, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".nav-label"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.72 (foreground color: #7a8970, background color: #ffffff, font size: 6.8pt (9px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Sala\"] > span:nth-child(2)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "label": "Statistiche",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 58,
+        "examples": [
+          {
+            "target": [
+              ".workspace > div > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.87 (foreground color: #78866c, background color: #ffffff, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".nav-label"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.72 (foreground color: #7a8970, background color: #ffffff, font size: 6.8pt (9px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Sala\"] > span:nth-child(2)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "label": "Impostazioni",
+    "axe": "4.11.1",
+    "overflow": 0,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "count": 127,
+        "examples": [
+          {
+            "target": [
+              ".workspace > div > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.87 (foreground color: #78866c, background color: #ffffff, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              ".nav-label"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.72 (foreground color: #7a8970, background color: #ffffff, font size: 6.8pt (9px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Sala\"] > span:nth-child(2)"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          },
+          {
+            "target": [
+              "button[aria-label=\"Prenotazioni\"] > span"
+            ],
+            "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.45 (foreground color: #6d7c63, background color: #ffffff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      }
+    ]
+  }
+]

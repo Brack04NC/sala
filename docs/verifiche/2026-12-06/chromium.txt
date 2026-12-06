@@ -1,0 +1,29 @@
+✔ la simulazione è ripristinabile da Impostazioni in un browser isolato (2188.931769ms)
+✔ a mobile booking can compare alternatives, retain an edit and commit the chosen layout once (1851.199006ms)
+✔ close a shift comparison after viewing another plan without changing the archive (974.15766ms)
+✔ the 45-person demo retains its 49-seat reference and keeps overlapping bookings in place (1702.271833ms)
+✔ table attachment is reversible, persists once, and appears from each member (1523.505809ms)
+✔ a suggested layout can be confirmed for a different date without saving the draft first (1038.937754ms)
+✔ the assembly editor can add and attach a table in a touch viewport (825.272089ms)
+✔ invalid civil times leave the booking editable until corrected (686.915326ms)
+✔ the booking form lists the compositions from the draft's time slot (890.559091ms)
+✔ incomplete booking date can be corrected and saved (733.936587ms)
+✔ discard confirmation protects a dirty form and saved requests open the proposal (875.427141ms)
+✔ a failed booking write keeps the form available to retry (635.947895ms)
+✔ undo survives calendar navigation and restores the original booking (1101.102692ms)
+✔ a retired table still has its completed booking in the daily calendar (984.392781ms)
+✔ a late finish retains the next table assignment through reload and blocks early seating (929.144625ms)
+✔ the fresh demo draws the full room and saves its nineteen tables (781.551823ms)
+✔ loading the previous demo preserves it until an explicit reset (667.058535ms)
+✔ inventory draft can be saved after abandoning a conflicting settings draft (761.492316ms)
+✔ inventory keeps the footprint of a rotated table with a booking (1117.857284ms)
+✔ a worker failure is reported and the operator can retry the proposal (621.200221ms)
+✔ the audited labels and actions meet 4.5:1 at mobile width (752.62706ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 22305.829692

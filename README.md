@@ -150,6 +150,8 @@ La planimetria salvata viene usata immediatamente nella sala operativa e resta n
 
 ## Verifica
 
+Il [rapporto del 6 dicembre 2026](docs/verifiche/2026-12-06/VERIFICA-SALA.md) raccoglie le prove sulla build, i problemi riprodotti e il confronto con la versione pubblicata.
+
 ```sh
 npm test
 npm run build

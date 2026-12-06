@@ -1,0 +1,337 @@
+{
+  "checked_at_utc": "2026-12-06T12:47:08.250132+00:00",
+  "http": [
+    {
+      "url": "https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "headers": [
+        "HTTP/1.1 200 OK",
+        "date: Sun, 06 Dec 2026 12:47:08 GMT",
+        "server: envoy",
+        "HTTP/2 200 ",
+        "date: Sun, 06 Dec 2026 12:47:08 GMT",
+        "content-type: text/html",
+        "cf-cache-status: HIT",
+        "cache-control: public, max-age=0, must-revalidate",
+        "etag: \"9e18d4ae31bfc007c672d940bedf7826\"",
+        "server: envoy"
+      ]
+    },
+    {
+      "url": "https://sala-demo.pages.dev/",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "headers": [
+        "HTTP/1.1 200 OK",
+        "date: Sun, 06 Dec 2026 12:47:08 GMT",
+        "server: envoy",
+        "HTTP/2 200 ",
+        "date: Sun, 06 Dec 2026 12:47:08 GMT",
+        "content-type: text/html; charset=utf-8",
+        "cache-control: public, max-age=0, must-revalidate",
+        "server: envoy"
+      ]
+    },
+    {
+      "url": "https://sala.doublen.it/",
+      "curl_exit_code": 56,
+      "http_status": 0,
+      "proxy_connect_status": 403,
+      "ssl_verify_result": 0,
+      "error": "curl: (56) CONNECT tunnel failed, response 403",
+      "headers": [
+        "HTTP/1.1 403 Forbidden",
+        "content-length: 33",
+        "content-type: text/plain",
+        "date: Sun, 06 Dec 2026 12:47:08 GMT",
+        "server: envoy"
+      ]
+    },
+    {
+      "url": "https://api.github.com/repos/Brack04NC/sala",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "headers": [
+        "HTTP/1.1 200 OK",
+        "date: Sun, 06 Dec 2026 12:47:08 GMT",
+        "server: envoy",
+        "HTTP/2 200 ",
+        "date: Sun, 06 Dec 2026 12:47:09 GMT",
+        "content-type: application/json; charset=utf-8",
+        "content-length: 5845",
+        "cache-control: private, max-age=60, s-maxage=60",
+        "etag: \"5b321ee967ed8a81994db817a598dbd6151ff6da34cfc4a30ae2663144de7e1d\"",
+        "last-modified: Fri, 27 Nov 2026 15:10:36 GMT",
+        "server: envoy"
+      ]
+    },
+    {
+      "url": "https://api.github.com/repos/Brack04NC/sala/releases",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "headers": [
+        "HTTP/1.1 200 OK",
+        "date: Sun, 06 Dec 2026 12:47:08 GMT",
+        "server: envoy",
+        "HTTP/2 200 ",
+        "date: Sun, 06 Dec 2026 12:47:09 GMT",
+        "content-type: application/json; charset=utf-8",
+        "content-length: 5",
+        "cache-control: private, max-age=60, s-maxage=60",
+        "etag: \"fd73d3c7a34661d0a308a2742bfeaf2dd58dc4ec206a287b3b47df7be1d19816\"",
+        "server: envoy"
+      ]
+    },
+    {
+      "url": "https://api.github.com/repos/Brack04NC/sala/deployments?sha=bbfda9100aec7ade52363fe681165af4369e475c",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "headers": [
+        "HTTP/1.1 200 OK",
+        "date: Sun, 06 Dec 2026 12:47:08 GMT",
+        "server: envoy",
+        "HTTP/2 200 ",
+        "date: Sun, 06 Dec 2026 12:47:09 GMT",
+        "content-type: application/json; charset=utf-8",
+        "content-length: 5",
+        "cache-control: private, max-age=60, s-maxage=60",
+        "etag: \"fd73d3c7a34661d0a308a2742bfeaf2dd58dc4ec206a287b3b47df7be1d19816\"",
+        "server: envoy"
+      ]
+    }
+  ],
+  "dns": [
+    {
+      "url": "https://dns.google/resolve?name=doublen.it&type=NS",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "name": "doublen.it",
+      "rrtype": "NS",
+      "dns_status": 0,
+      "answer": [
+        {
+          "name": "doublen.it.",
+          "type": 2,
+          "TTL": 3600,
+          "data": "dns2.technorail.com."
+        },
+        {
+          "name": "doublen.it.",
+          "type": 2,
+          "TTL": 3600,
+          "data": "dns3.arubadns.net."
+        },
+        {
+          "name": "doublen.it.",
+          "type": 2,
+          "TTL": 3600,
+          "data": "dns.technorail.com."
+        },
+        {
+          "name": "doublen.it.",
+          "type": 2,
+          "TTL": 3600,
+          "data": "dns4.arubadns.cz."
+        }
+      ],
+      "authority": []
+    },
+    {
+      "url": "https://dns.google/resolve?name=sala.doublen.it&type=A",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "name": "sala.doublen.it",
+      "rrtype": "A",
+      "dns_status": 3,
+      "answer": [],
+      "authority": [
+        {
+          "name": "doublen.it.",
+          "type": 6,
+          "TTL": 1800,
+          "data": "dns2.technorail.com. hostmaster.doublen.it. 2026112907 10800 3600 604800 3600"
+        }
+      ]
+    },
+    {
+      "url": "https://dns.google/resolve?name=sala.doublen.it&type=AAAA",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "name": "sala.doublen.it",
+      "rrtype": "AAAA",
+      "dns_status": 3,
+      "answer": [],
+      "authority": [
+        {
+          "name": "doublen.it.",
+          "type": 6,
+          "TTL": 1800,
+          "data": "dns2.technorail.com. hostmaster.doublen.it. 2026112907 10800 3600 604800 3600"
+        }
+      ]
+    },
+    {
+      "url": "https://dns.google/resolve?name=sala.doublen.it&type=CNAME",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "name": "sala.doublen.it",
+      "rrtype": "CNAME",
+      "dns_status": 3,
+      "answer": [],
+      "authority": [
+        {
+          "name": "doublen.it.",
+          "type": 6,
+          "TTL": 1800,
+          "data": "dns2.technorail.com. hostmaster.doublen.it. 2026112907 10800 3600 604800 3600"
+        }
+      ]
+    },
+    {
+      "url": "https://dns.google/resolve?name=sala-demo.pages.dev&type=A",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "name": "sala-demo.pages.dev",
+      "rrtype": "A",
+      "dns_status": 0,
+      "answer": [
+        {
+          "name": "sala-demo.pages.dev.",
+          "type": 1,
+          "TTL": 300,
+          "data": "172.66.44.163"
+        },
+        {
+          "name": "sala-demo.pages.dev.",
+          "type": 1,
+          "TTL": 300,
+          "data": "172.66.47.93"
+        }
+      ],
+      "authority": []
+    },
+    {
+      "url": "https://dns.google/resolve?name=sala-demo.pages.dev&type=AAAA",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "name": "sala-demo.pages.dev",
+      "rrtype": "AAAA",
+      "dns_status": 0,
+      "answer": [
+        {
+          "name": "sala-demo.pages.dev.",
+          "type": 28,
+          "TTL": 300,
+          "data": "2606:4700:310c::ac42:2ca3"
+        },
+        {
+          "name": "sala-demo.pages.dev.",
+          "type": 28,
+          "TTL": 300,
+          "data": "2606:4700:310c::ac42:2f5d"
+        }
+      ],
+      "authority": []
+    },
+    {
+      "url": "https://dns.google/resolve?name=sala-demo.pages.dev&type=CNAME",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "name": "sala-demo.pages.dev",
+      "rrtype": "CNAME",
+      "dns_status": 0,
+      "answer": [],
+      "authority": [
+        {
+          "name": "sala-demo.pages.dev.",
+          "type": 6,
+          "TTL": 1800,
+          "data": "arnold.ns.cloudflare.com. dns.cloudflare.com. 2421862813 10000 2400 604800 1800"
+        }
+      ]
+    }
+  ],
+  "pages_identity": {
+    "url": "https://sala-demo.pages.dev/",
+    "curl_exit_code": 0,
+    "http_status": 200,
+    "proxy_connect_status": 200,
+    "ssl_verify_result": 0,
+    "error": null,
+    "page_title": "سلا للعقارات | تسويق عقاري في الدقي"
+  },
+  "github": [
+    {
+      "url": "https://api.github.com/repos/Brack04NC/sala",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "github_object": {
+        "full_name": "Brack04NC/sala",
+        "private": false,
+        "default_branch": "main",
+        "homepage": null
+      },
+      "result_count": null
+    },
+    {
+      "url": "https://api.github.com/repos/Brack04NC/sala/releases",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "github_object": null,
+      "result_count": 0
+    },
+    {
+      "url": "https://api.github.com/repos/Brack04NC/sala/deployments?sha=bbfda9100aec7ade52363fe681165af4369e475c",
+      "curl_exit_code": 0,
+      "http_status": 200,
+      "proxy_connect_status": 200,
+      "ssl_verify_result": 0,
+      "error": null,
+      "github_object": null,
+      "result_count": 0
+    }
+  ]
+}

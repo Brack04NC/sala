@@ -1,0 +1,148 @@
+{
+  "browser": "156.0.8078.79",
+  "profiles": [
+    {
+      "mode": "desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "cpuRate": 1,
+      "network": "loopback, no throttling",
+      "samples": [
+        {
+          "responseStart": 18,
+          "load": 110,
+          "fcp": 160,
+          "lcp": 308,
+          "sampledLayoutShift": 0.04412863511659808,
+          "resources": 3,
+          "status": 200,
+          "externalOrigins": [],
+          "errors": []
+        },
+        {
+          "responseStart": 5,
+          "load": 91,
+          "fcp": 128,
+          "lcp": 252,
+          "sampledLayoutShift": 0.04412863511659808,
+          "resources": 3,
+          "status": 200,
+          "externalOrigins": [],
+          "errors": []
+        },
+        {
+          "responseStart": 4,
+          "load": 101,
+          "fcp": 132,
+          "lcp": 268,
+          "sampledLayoutShift": 0.04412863511659808,
+          "resources": 3,
+          "status": 200,
+          "externalOrigins": [],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "mode": "mobile-emulato",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "cpuRate": 4,
+      "network": "120 ms, 1.6 Mbps download, 0.75 Mbps upload",
+      "samples": [
+        {
+          "responseStart": 3,
+          "load": 1324,
+          "fcp": 1432,
+          "lcp": 1844,
+          "sampledLayoutShift": 0.13838162803033313,
+          "resources": 3,
+          "status": 200,
+          "externalOrigins": [],
+          "errors": []
+        },
+        {
+          "responseStart": 4,
+          "load": 1330,
+          "fcp": 1420,
+          "lcp": 1420,
+          "sampledLayoutShift": 0.13838162803033313,
+          "resources": 3,
+          "status": 200,
+          "externalOrigins": [],
+          "errors": []
+        },
+        {
+          "responseStart": 5,
+          "load": 1335,
+          "fcp": 1436,
+          "lcp": 1436,
+          "sampledLayoutShift": 0.13838162803033313,
+          "resources": 3,
+          "status": 200,
+          "externalOrigins": [],
+          "errors": []
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "name": "favicon.svg",
+      "bytes": 298,
+      "gzipBytes": 215
+    },
+    {
+      "name": "index.html",
+      "bytes": 683,
+      "gzipBytes": 403
+    },
+    {
+      "name": "assets/index-Cc7jVPxj.css",
+      "bytes": 92652,
+      "gzipBytes": 19835
+    },
+    {
+      "name": "assets/index-bfmOAVEI.js",
+      "bytes": 502470,
+      "gzipBytes": 157653
+    },
+    {
+      "name": "assets/planner.worker-GvAvgJIR.js",
+      "bytes": 48421,
+      "gzipBytes": 18356
+    }
+  ],
+  "metadata": {
+    "title": "Sala · Osteria del Borgo | Risto",
+    "lang": "it",
+    "description": "Sala, parte di Risto · Osteria del Borgo. Gestione di sala e prenotazioni.",
+    "robots": null,
+    "canonical": null,
+    "socialTitle": null,
+    "serviceWorkerController": false,
+    "cookies": false,
+    "localStorageKeys": [
+      "sala-osteria-demo-v1",
+      "sala-osteria-demo-v1:view"
+    ]
+  },
+  "endpoints": {
+    "robots.txt": {
+      "status": 200,
+      "type": "text/html"
+    },
+    "sitemap.xml": {
+      "status": 200,
+      "type": "text/html"
+    },
+    "manifest.webmanifest": {
+      "status": 200,
+      "type": "text/html"
+    }
+  }
+}

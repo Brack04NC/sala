@@ -1,0 +1,10 @@
+{
+  navigationDialog: 'beforeunload',
+  importedRevision: 1000,
+  importedBookings: 0
+}
+{
+  persistedAfterDraftSave: 6,
+  recoveryBookings: 6,
+  originalBookings: 6
+}
