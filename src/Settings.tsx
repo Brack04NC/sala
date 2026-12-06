@@ -211,7 +211,10 @@ export function Settings({
             className="button secondary"
             type="button"
             disabled={!dirty}
-            onClick={() => setS({ ...state.settings })}
+            onClick={() => {
+              setS({ ...state.settings });
+              setError("");
+            }}
           >
             Scarta impostazioni
           </button>

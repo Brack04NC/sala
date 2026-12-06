@@ -133,6 +133,7 @@ export function StatisticsPage({
         <div
           className="hour-chart"
           role="img"
+          tabIndex={0}
           aria-label={stats.hours
             .map(
               (h) =>

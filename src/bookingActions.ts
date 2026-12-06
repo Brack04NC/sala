@@ -2,6 +2,7 @@ import type { AppState, Booking, Status } from "./types";
 import {
   activeAt,
   assignmentCapacity,
+  bookingMinute,
   bookingServiceDate,
   bookingTableIds,
   effectiveTableIds,
@@ -13,7 +14,13 @@ import {
   stamp,
   tableState,
   validateBookings,
+  validateOperationalCirculation,
 } from "./engine";
+import { validLayout } from "./geometry";
+import { tablesForLayout } from "./layouts";
+import { roomOf } from "./room";
+import { civilParts } from "./time";
+import { layoutAt } from "./timeline";
 
 export const bookingDetailsLocked = (b: Booking) => b.status !== "pending";
 const protectedFields: Array<keyof Booking> = [
@@ -58,6 +65,28 @@ function assertBookingValid(state: AppState, b: Booking, checkConclusion = true)
   if (conflicting)
     throw Error(`L’occupazione effettiva si sovrappone a ${conflicting.name}.`);
 }
+function layoutForSeating(state: AppState, at: number): AppState {
+  const civil = civilParts(at),
+    date = bookingServiceDate(civil),
+    time = bookingMinute(civil),
+    stored = layoutAt(state, date, time);
+  if (
+    state.layoutDate === date &&
+    state.layoutTime !== undefined &&
+    stored === layoutAt(state, date, state.layoutTime)
+  )
+    return state;
+  const layout = stored ?? state.defaultLayout;
+  return layout
+    ? {
+        ...state,
+        tables: tablesForLayout(state, layout),
+        assemblies: layout.assemblies.filter((group) =>
+          group.tableIds.every((id) => state.tables.some((table) => table.id === id)),
+        ),
+      }
+    : state;
+}
 function applyBookingStatus(
   state: AppState,
   input: Booking,
@@ -66,6 +95,7 @@ function applyBookingStatus(
 ): AppState {
   const b = { ...input },
     { id, status } = b;
+  delete b.previousReleaseAt;
   if (status === "pending" || status === "cancelled") {
     b.tables = [];
     delete b.seatedAt;
@@ -108,6 +138,14 @@ function applyBookingStatus(
     delete b.resizeFrom;
     delete b.assignmentPaused;
     const actual = status === "seated" || status === "completed";
+    const seating = status === "seated" ? layoutForSeating(state, now) : undefined;
+    const matchesSeatingLayout = (tables: string[]) => {
+      if (!seating) return true;
+      const assigned = effectiveTableIds(tables, state.assemblies),
+        present = effectiveTableIds(tables, seating.assemblies);
+      return assignmentCapacity(seating, tables) >= b.guests &&
+        assigned.length === present.length && assigned.every((id) => present.includes(id));
+    };
     const blockingAtSeating = (tables: string[]) => {
       if (status !== "seated") return undefined;
       const ids = effectiveTableIds(tables, state.assemblies);
@@ -132,6 +170,7 @@ function applyBookingStatus(
           status === "seated" ? { ...b, status: "confirmed" } : b;
         if (
           assignmentCapacity(state, b.tables) < b.guests ||
+          !matchesSeatingLayout(b.tables) ||
           !resourceFree(
             b.tables,
             request,
@@ -145,7 +184,7 @@ function applyBookingStatus(
             state,
             request,
             state.bookings,
-            (ids) => !blockingAtSeating(ids),
+            (ids) => matchesSeatingLayout(ids) && !blockingAtSeating(ids),
           );
           if (!assignment)
             throw Error(
@@ -172,6 +211,19 @@ function applyBookingStatus(
       throw Error(
         `Il tavolo è ancora impegnato da ${blocking.name}. Concludi il servizio o riassegna la prenotazione.`,
       );
+    if (seating) {
+      if (!matchesSeatingLayout(b.tables))
+        throw Error(
+          "La composizione assegnata non è disponibile all’ora effettiva di accomodamento. Riassegna la prenotazione nella fascia di servizio o prepara un nuovo allestimento.",
+        );
+      const error = validLayout(
+        seating.tables,
+        seating.assemblies,
+        seating.settings.clearance,
+        roomOf(seating),
+      ) || validateOperationalCirculation(seating);
+      if (error) throw Error(error);
+    }
   }
   const resetMovement =
     status === "seated"
@@ -242,13 +294,23 @@ export function saveBookingInput(
       throw Error(
         "Istante effettivo non valido: rispetta l’ordine del servizio.",
       );
-    const corrected = {
+    const corrected: Booking = {
       ...old,
       name: input.name,
       notes: input.notes,
       zone: input.zone,
       ...(eventField && now !== undefined ? { [eventField]: now } : {}),
     };
+    if (
+      eventField === "endedAt" &&
+      old.endedAt !== undefined &&
+      corrected.endedAt !== old.endedAt
+    ) {
+      const previousReleaseAt = old.previousReleaseAt ?? interval(old)[1];
+      if (previousReleaseAt < interval(corrected)[1])
+        corrected.previousReleaseAt = previousReleaseAt;
+      else delete corrected.previousReleaseAt;
+    }
     const next = {
       ...state,
       bookings: updateBooking(state, corrected),

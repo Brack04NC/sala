@@ -75,7 +75,7 @@ function assemblyContext(
   );
 }
 
-function availableIds(context: AppState, booking?: Booking): string[] {
+function availableIds(context: AppState, booking?: Booking, allowLocked = false): string[] {
   const others = context.bookings.filter((b) => b.id !== booking?.id);
   const hall = { ...context, bookings: others };
   const date = context.layoutDate!;
@@ -83,7 +83,7 @@ function availableIds(context: AppState, booking?: Booking): string[] {
   return hall.tables
     .filter(
       (t) =>
-        !t.locked &&
+        (allowLocked || !t.locked) &&
         tableState(t.id, hall, date, time) === "free" &&
         (!booking ||
           resourceFree([t.id], booking, others, hall.assemblies, hall)),
@@ -170,11 +170,18 @@ export function previewAssembly(
   const base = sourceGroups.find((g) => g.tableIds.includes(tableId));
   const members = [...(base?.tableIds ?? [tableId]), ...placements.map((p) => p.id)];
   const free = new Set(availableIds(context, booking));
+  const locked = members.some((id) => context.tables.find((table) => table.id === id)?.locked);
+  // A verified assignment may use a locked table, but cannot edit its composition.
+  const fixedAssignment = locked && seed && booking &&
+    seed.assigned.includes(booking.id) && !placements.length && seating === undefined;
+  const available = fixedAssignment ? new Set(availableIds(context, booking, true)) : free;
   if (seed && (
     seed.tables.length !== context.tables.length ||
     context.tables.some((table) => {
       const next = seed.tables.find((candidate) => candidate.id === table.id);
       return !next ||
+        (table.locked && JSON.stringify(sourceGroups.find((g) => g.tableIds.includes(table.id))) !==
+          JSON.stringify(context.assemblies.find((g) => g.tableIds.includes(table.id)))) ||
         (!free.has(table.id) && (
           table.x !== next.x ||
           table.y !== next.y ||
@@ -187,7 +194,7 @@ export function previewAssembly(
     return { ...draft, error: "La proposta sposterebbe un tavolo impegnato o bloccato." };
   if (
     new Set(members).size !== members.length ||
-    members.some((id) => !free.has(id)) ||
+    members.some((id) => !available.has(id)) ||
     placements.some(
       (p) =>
         ![p.x, p.y, p.rotation ?? 0].every(Number.isFinite) ||
@@ -255,7 +262,7 @@ export function previewAssembly(
   const manualSeats = seating === undefined
     ? undefined
     : configureSeating(tables, groups, room, clearance);
-  const configured = manualSeats
+  const configured = fixedAssignment && base ? base : manualSeats
     ? { ...group, capacity: members.reduce((sum, id) => sum + (manualSeats[id]?.length ?? 0), 0) }
     : chooseAssemblySeating(tables, groups, group.id, booking?.guests ?? 1, room, clearance);
   groups = groups.map((g) => g === group ? configured : g);

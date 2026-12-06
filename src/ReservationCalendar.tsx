@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   CalendarDays,
   ChevronLeft,
@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import type { AppState, Booking, ResourceSnapshot } from "./types";
 import { STATUS } from "./types";
-import { effectiveTableIds, localDate, stamp } from "./engine";
+import { bookingTableIds, effectiveTableIds, localDate, serviceDateTime, stamp } from "./engine";
 import {
   addDays,
   arrangeLanes,
@@ -54,8 +54,10 @@ export function ReservationCalendar({
     [status, setStatus] = useState("all"),
     [zone, setZone] = useState("all"),
     [waiter, setWaiter] = useState("all");
+  const [focusedSlot, setFocusedSlot] = useState("");
   const scroller = useRef<HTMLDivElement>(null),
     weekScroller = useRef<HTMLDivElement>(null);
+  const slotInstructions = useId();
   const start = range === "service" ? restaurantConfig.service.start : 0,
     end = range === "service" ? restaurantConfig.service.end : 1440;
   const archive = useMemo(
@@ -109,6 +111,76 @@ export function ReservationCalendar({
     .map((t) => resourceSnapshot(state, t.id))
     .filter((r) => matchesResource(r) || dayResources.has(r.id));
   const retired = [...dayResources.values()].filter((r) => !liveIds.has(r.id));
+  const dayRows = [...tables, ...retired, null];
+  const bookingRow = new Map(
+    dayEvents.map(({ booking }) => {
+      const ids = idsFor(booking);
+      return [booking.id, dayRows.find((r) => r && ids.includes(r.id))?.id ?? "unassigned"];
+    }),
+  );
+  const occupied = new Map<string, CalendarEvent[]>();
+  const slotTimes = mode === "day"
+    ? Array.from({ length: (end - start) / 30 }, (_, index) => {
+        const minute = start + index * 30;
+        try {
+          return { minute, instant: stamp(date, minute) };
+        } catch {
+          // A repeated or skipped wall-clock time cannot start a booking.
+          return { minute, instant: undefined };
+        }
+      })
+    : [];
+  if (mode === "day") {
+    // Filtering the display must not make an occupied table bookable.
+    for (const event of calendarEvents(state.bookings, date, start, end)) {
+      if (event.booking.status === "cancelled") continue;
+      for (const id of bookingTableIds(state, event.booking)) {
+        const events = occupied.get(id) ?? [];
+        events.push(event);
+        occupied.set(id, events);
+      }
+    }
+  }
+  const daySlots = dayRows.map((r) => {
+    if (r && !liveIds.has(r.id)) return [];
+    const assigned = r ? occupied.get(r.id) ?? [] : [];
+    return slotTimes.map(({ minute, instant }) => ({
+      id: `${date}:${r?.id ?? "unassigned"}:${minute}`,
+      minute,
+      enabled: instant !== undefined &&
+        !assigned.some((event) => instant < event.end && event.start < instant + 30 * 60_000),
+    }));
+  });
+  const enabledSlots = daySlots.flat().filter((slot) => slot.enabled);
+  const activeSlot = enabledSlots.find((slot) => slot.id === focusedSlot) ?? enabledSlots[0];
+  const moveSlotFocus = (event: KeyboardEvent<HTMLButtonElement>, row: number, column: number) => {
+    const key = event.key;
+    if (key === "Home" || key === "End") {
+      event.preventDefault();
+      const positions = daySlots[row].flatMap((slot, index) => slot.enabled ? [index] : []);
+      const next = key === "Home" ? positions[0] : positions.at(-1);
+      scroller.current?.querySelector<HTMLButtonElement>(
+        `[data-slot-row="${row}"][data-slot-column="${next}"]`,
+      )?.focus();
+      return;
+    }
+    const rowStep = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
+    const colStep = key === "ArrowRight" ? 1 : key === "ArrowLeft" ? -1 : 0;
+    if (!rowStep && !colStep) return;
+    event.preventDefault();
+    for (
+      let nextRow = row + rowStep, nextColumn = column + colStep;
+      nextRow >= 0 && nextRow < dayRows.length &&
+        nextColumn >= 0 && nextColumn < slotTimes.length;
+      nextRow += rowStep, nextColumn += colStep
+    ) {
+      if (!daySlots[nextRow][nextColumn]?.enabled) continue;
+      scroller.current?.querySelector<HTMLButtonElement>(
+        `[data-slot-row="${nextRow}"][data-slot-column="${nextColumn}"]`,
+      )?.focus();
+      return;
+    }
+  };
   const hours = Array.from(
     { length: Math.ceil((end - start) / 60) + 1 },
     (_, i) => start + i * 60,
@@ -139,22 +211,18 @@ export function ReservationCalendar({
     if (mode === "day" && range === "full" && scroller.current)
       scroller.current.scrollLeft = 17 * 88;
   }, [mode, range, date]);
-  function card(e: CalendarEvent, vertical = false, lanes = 1) {
+  function card(e: CalendarEvent, row: string) {
     const p = eventPosition(e, date, start, end);
-    const style = vertical
-      ? {
-          top: `${p.left}%`,
-          height: `${p.width}%`,
-          left: `${(e.lane / lanes) * 100}%`,
-          width: `${100 / lanes}%`,
-        }
-      : { left: `${p.left}%`, width: `${p.width}%`, top: 10 + e.lane * 58 };
     const b = e.booking;
+    const duplicate = row !== bookingRow.get(b.id);
     return (
       <button
         key={b.id}
-        className={`calendar-event ${b.status} ${vertical ? "vertical" : ""}`}
-        style={style}
+        className={`calendar-event ${b.status}`}
+        style={{ left: `${p.left}%`, width: `${p.width}%`, top: 10 + e.lane * 58 }}
+        tabIndex={duplicate ? -1 : undefined}
+        aria-hidden={duplicate || undefined}
+        onMouseDown={duplicate ? (event) => event.preventDefault() : undefined}
         onClick={() => onEdit(b)}
         title={`${b.name} · ${b.guests} persone · ${b.date} ${b.time} · ${STATUS[b.status]} · ${idsFor(b).join(" + ") || "Da assegnare"}${b.status === "seated" ? " · occupazione aperta fino a Concludi" : ""}`}
       >
@@ -363,14 +431,23 @@ export function ReservationCalendar({
         </span>
         <span>
           {mode === "day"
-            ? "Un tavolo per riga · clic su uno spazio libero per prenotare"
+            ? "Seleziona uno spazio libero per prenotare"
             : mode === "week"
               ? "Clic su un giorno per aprire la vista tavoli"
               : "Clic su un giorno per esplorare i tavoli"}
         </span>
       </div>
       {mode === "day" && (
-        <div className="day-calendar-scroll" ref={scroller}>
+        <div
+          className="day-calendar-scroll"
+          ref={scroller}
+          role="region"
+          aria-label="Calendario giornaliero"
+          aria-describedby={slotInstructions}
+        >
+          <p id={slotInstructions} className="sr-only">
+            Usa le frecce negli spazi liberi per cambiare ora o tavolo e premi Invio per prenotare.
+          </p>
           <div
             className="day-calendar"
             style={{ minWidth: 160 + ((end - start) / 60) * 88 }}
@@ -388,7 +465,7 @@ export function ReservationCalendar({
                 ))}
               </div>
             </div>
-            {[...tables, ...retired, null].map((r) => {
+            {dayRows.map((r, row) => {
               const id = r?.id ?? "unassigned",
                 retiredTable = r !== null && !liveIds.has(id);
               const assigned =
@@ -429,25 +506,25 @@ export function ReservationCalendar({
                   >
                     {!retiredTable && (
                       <div className="time-slot-buttons">
-                        {Array.from({ length: (end - start) / 30 }, (_, i) => (
+                        {daySlots[row].map((slot, column) => (
                           <button
-                            key={i}
-                            aria-label={`Prenota ${r ? id : "senza tavolo"} alle ${timeLabel(start + i * 30)}`}
-                            onClick={() =>
-                              onNew(
-                                addDays(
-                                  date,
-                                  Math.floor((start + i * 30) / 1440),
-                                ),
-                                timeLabel((start + i * 30) % 1440).slice(0, 5),
-                                r?.id,
-                              )
-                            }
+                            key={slot.id}
+                            aria-label={`${slot.enabled ? "Prenota" : "Non disponibile"} ${r ? id : "senza tavolo"} alle ${timeLabel(slot.minute)}`}
+                            disabled={!slot.enabled}
+                            tabIndex={slot.id === activeSlot?.id ? 0 : -1}
+                            data-slot-row={row}
+                            data-slot-column={column}
+                            onFocus={() => setFocusedSlot(slot.id)}
+                            onKeyDown={(event) => moveSlotFocus(event, row, column)}
+                            onClick={() => {
+                              const moment = serviceDateTime(date, slot.minute);
+                              onNew(moment.date, moment.time, r?.id);
+                            }}
                           />
                         ))}
                       </div>
                     )}
-                    {lane.events.map((e) => card(e))}
+                    {lane.events.map((e) => card(e, id))}
                   </div>
                 </div>
               );

@@ -1,8 +1,23 @@
-import { useId, useRef, type KeyboardEvent } from "react";
-import type { Proposal } from "./types";
+import { useId, useRef, type KeyboardEvent, type Ref } from "react";
+import type { Proposal, ProposalComparison, ProposalSearch } from "./types";
 import "./proposal-choices.css";
 
 const number = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
+
+export type ProposalDraftSummary = {
+  tableIds: string[];
+  comparison: ProposalComparison;
+};
+
+export function partialProposalMessage({
+  proposals,
+  exhausted,
+}: Pick<ProposalSearch, "proposals" | "exhausted">): string | undefined {
+  if (!exhausted) return undefined;
+  const count = proposals.length;
+  if (!count) return "Nessuna disposizione verificata prima del limite di ricerca.";
+  return `${count} ${count === 1 ? "proposta verificata" : "proposte verificate"} · ricerca parziale.`;
+}
 
 export function ProposalChoices({
   proposals,
@@ -11,6 +26,8 @@ export function ProposalChoices({
   referenceLabel = "Disposizione attuale",
   scope,
   edited,
+  draftSummaries,
+  headingRef,
 }: {
   proposals: Proposal[];
   selected: number | null;
@@ -18,6 +35,8 @@ export function ProposalChoices({
   referenceLabel?: string;
   scope: "booking" | "service";
   edited?: number[];
+  draftSummaries?: ReadonlyArray<ProposalDraftSummary | undefined>;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const heading = useId();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
@@ -52,10 +71,13 @@ export function ProposalChoices({
 
   return (
     <div className="proposal-choices">
-      <h3 id={heading}>{proposals.length > 1 ? "Confronta le disposizioni" : "Confronta con la disposizione attuale"}</h3>
+      <h3 id={heading} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+        {proposals.length > 1 ? "Confronta le disposizioni" : "Confronta con la disposizione attuale"}
+      </h3>
       <div className="proposal-choices-grid" role="radiogroup" aria-labelledby={heading}>
         {[null, ...proposals].map((proposal, index) => {
-          const metrics = proposal?.comparison;
+          const draft = draftSummaries?.[index - 1];
+          const metrics = draft?.comparison ?? proposal?.comparison;
           const title = proposal
             ? `Proposta ${index}${metrics?.shape ? ` · ${metrics.shape}` : ""}`
             : referenceLabel;
@@ -75,13 +97,15 @@ export function ProposalChoices({
               <span className="proposal-choice-title">{title}</span>
               {proposal && (
                 <span className="proposal-choice-details" id={`${heading}-details-${index}`}>
-                  {edited?.includes(index - 1)
+                  {draft || edited?.includes(index - 1)
                     ? <strong>Bozza modificata</strong>
                     : metrics?.benefit && <strong>{metrics.benefit}</strong>}
                   {scope === "service" && (
                     <span>{proposal.assigned.length} {proposal.assigned.length === 1 ? "assegnata" : "assegnate"} · {proposal.unresolved.length} in attesa</span>
                   )}
-                  {proposal.bookings.filter((booking) => proposal.assigned.includes(booking.id))
+                  {draft ? (
+                    draft.tableIds.length > 0 && <span>{draft.tableIds.join(" + ")}</span>
+                  ) : proposal.bookings.filter((booking) => proposal.assigned.includes(booking.id))
                     .slice(0, scope === "booking" ? 1 : 2)
                     .map((booking) => (
                       <span key={booking.id}>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
+import { validateSavedLayouts } from "../src/engine";
 import {
   addInventoryTable,
   applyInventoryDraft,
@@ -85,7 +86,15 @@ test("legacy archives keep their geometry and only complete settings enable prof
 
 test("profile creation and explicit conversion use the current module without resizing existing tables", () => {
   const empty = state();
-  const start = { ...empty, settings: { ...empty.settings, ...measurements } };
+  const start = {
+    ...empty,
+    room: {
+      ...empty.room!,
+      elements: [{ id: "door", kind: "door" as const, label: "Ingresso", side: "south" as const,
+        x: 425, y: 675, w: 150, h: 25, accessDepth: 100 }],
+    },
+    settings: { ...empty.settings, ...measurements },
+  };
   const draft = addInventoryTable(start, { seatProfile: "square4" }, "any", DATE, EARLY);
   const created = applyInventoryDraft(start, draft, start.revision, DATE, EARLY);
   const [table] = created.tables;
@@ -231,4 +240,26 @@ test("timeline navigation and reload preserve the stored footprint when the plan
   const restored = parseBackup(backupText(later)).payload;
   const afterReload = selectServiceDate(restored, DATE, EARLY);
   assert.deepEqual([afterReload.tables[0].w, afterReload.tables[0].h, afterReload.tables[0].rotation], [60, 100, 0]);
+});
+
+test("operational layout validation uses saved dimensions when width and height swapped without rotation", () => {
+  const table = { ...rectangle("T1", 400), w: 60, h: 100, seats: 4, seatProfile: undefined };
+  const future = captureLayout(state([table]));
+  const current = state([{ ...table, x: 650, w: 100, h: 60 }]);
+  const room = {
+    ...current.room!,
+    elements: [{ id: "pillar", label: "Pilastro", kind: "column" as const,
+      x: 490, y: 300, w: 40, h: 40 }],
+  };
+  const planned = {
+    ...current,
+    room,
+    serviceTimeline: { [DATE]: [{ ...future, from: LATE }] },
+  };
+  assert.equal(validateSavedLayouts(planned, DATE, EARLY), null);
+  const wide = captureLayout(state([{ ...table, w: 100, h: 60 }]));
+  assert.match(validateSavedLayouts({
+    ...planned,
+    serviceTimeline: { [DATE]: [{ ...wide, from: LATE }] },
+  }, DATE, EARLY) ?? "", /ingombro su pilastro/);
 });

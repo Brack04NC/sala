@@ -1,4 +1,4 @@
-# Sala · Osteria del Borgo · v15
+# Sala · Osteria del Borgo
 
 Sala gestisce piantina, tavoli, prenotazioni e storico del servizio. L'archivio è locale al browser. La build in `dist/` si può servire da un hosting statico HTTPS o in locale.
 
@@ -10,7 +10,7 @@ Sala gestisce piantina, tavoli, prenotazioni e storico del servizio. L'archivio 
 - In **Impostazioni → Backup e recupero**, esporta periodicamente il backup JSON completo. Per importarlo, scegli un file dello stesso ristorante, controlla il riepilogo e conferma la sostituzione. Da qui puoi esportare anche la copia precedente, se presente.
 - L'orario civile segue il fuso configurato per il ristorante. Per Osteria del Borgo è `Europe/Rome`. La prima apertura mostra le 19:30. Le aperture successive riprendono l'ultima vista valida.
 
-Le verifiche, i risultati del collaudo e i limiti residui sono in [VERIFICHE-v15.md](VERIFICHE-v15.md). I paragrafi sulle versioni precedenti documentano l'evoluzione della demo.
+Il [collaudo della v15](VERIFICHE-v15.md) documenta i risultati e i limiti rilevati per quella versione. I paragrafi sulle versioni precedenti documentano l'evoluzione della demo.
 
 
 ## Aggiornamento v14 — disposizioni diverse nello stesso servizio
@@ -148,9 +148,24 @@ La planimetria salvata viene usata immediatamente nella sala operativa e resta n
 - `tests/replanning.test.ts`: cambio di orario, contesto delle proposte, date dopo mezzanotte e riutilizzo indipendente dei tavoli liberati.
 - `tests/availability.test.ts`: gruppi simultanei, contatori, correzione dei vecchi esempi, occupazioni effettive e rotazione/riposizionamento di altre composizioni vuote.
 
+## Rilascio su Sites
+
+Il workflow CI usa la versione Node in `.node-version`, il lockfile npm e Chromium installato dalla versione di Playwright nel lockfile. Esegue i test di dominio in `Europe/Rome` e `America/Los_Angeles`, la build e la suite browser. Per i push su `main`, conserva `dist/` con `release-assets.jsonl` nell’artefatto `sala-<SHA>` per 30 giorni.
+
+Pubblica sul progetto dichiarato in `.openai/hosting.json` dalla build verificata dello stesso commit. Se prepari la build da una copia pulita, confronta `git rev-parse HEAD` con lo SHA approvato ed esegui `npm ci` e `npm run build`. Genera il manifest prima della pubblicazione e usalo per controllare i file serviti via HTTPS.
+
+```sh
+node scripts/verify-release.mjs manifest > /tmp/sala-release-assets.jsonl
+node scripts/verify-release.mjs check https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/ /tmp/sala-release-assets.jsonl
+```
+
+Se usi l’artefatto CI, passa `release-assets.jsonl` al comando `check`. Il controllo verifica codice HTTP, tipo dei principali file statici, dimensioni e SHA-256. Registra insieme allo SHA gli ID della versione e del deploy Sites. Conserva l’artefatto e il manifest dell’ultimo rilascio approvato. In caso di ripristino, ripubblica quella versione e ripeti il controllo con il relativo manifest.
+
+Prima dell’aggiornamento esporta anche il backup JSON dell’archivio. La v16 può rifiutare un archivio aggiornato dopo la correzione di una fine effettiva che ritarda il turno successivo. Se ripubblicare la v16 richiede il ripristino dei dati, usa la copia precedente all’aggiornamento e conserva separatamente quella più recente.
+
 ## Verifica
 
-Il [rapporto del 6 dicembre 2026](docs/verifiche/2026-12-06/VERIFICA-SALA.md) raccoglie le prove sulla build, i problemi riprodotti e il confronto con la versione pubblicata.
+Il [rapporto del 6 dicembre 2026](https://github.com/Brack04NC/sala/blob/8cf329632b4b97fa37e19314b8e7447a11750c37/docs/verifiche/2026-12-06/VERIFICA-SALA.md) è archiviato nel commit della v16 pubblicata, `8cf329632b4b97fa37e19314b8e7447a11750c37`. Le riproduzioni datate restano riferite alla revisione `bbfda910` esaminata nel rapporto. La CI verifica il codice corrente con le suite di regressione del repository.
 
 ```sh
 npm test

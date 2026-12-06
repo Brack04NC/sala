@@ -16,7 +16,7 @@ import { recordTransition } from "../src/operations";
 import { ReservationCalendar } from "../src/ReservationCalendar";
 import { resizeRoom, roomOf } from "../src/room";
 import { saveTimedLayout } from "../src/timeline";
-import type { AppState, Booking } from "../src/types";
+import type { AppState, Booking, RoomElement } from "../src/types";
 
 const DATE = "2026-11-25";
 const NEXT = "2026-11-26";
@@ -52,6 +52,38 @@ test("Browsing preserved layouts after a table retirement does not change the sn
   const settingsEdit = { ...browse, settings: { ...browse.settings, duration: 120 } };
   const saved = recordTransition(browse, settingsEdit, stamp(DATE, TIME));
   assert.deepEqual(saved.serviceTimeline, timeline);
+});
+
+test("Room changes preserve archived geometry and still protect an empty future setup", () => {
+  const baseline = { ...empty(), room: { w: 1000, h: 800, elements: [] } };
+  const table = baseline.tables.find((candidate) => candidate.id === "T12")!;
+  const previous = captureLayout({ ...baseline, tables: [table], assemblies: [] });
+  const live = { ...baseline, tables: [{ ...table, x: table.x - 250 }], assemblies: [] };
+  const current = captureLayout(live);
+  const state = {
+    ...live,
+    defaultLayout: current,
+    layoutDate: NEXT,
+    layoutTime: TIME,
+    serviceLayouts: { [DATE]: previous, [NEXT]: current },
+    serviceTimeline: { [DATE]: [{ ...previous, from: 0 }], [NEXT]: [{ ...current, from: 0 }] },
+  };
+  const column: RoomElement = {
+    id: "pillar", label: "Pilastro", kind: "column", x: table.x, y: table.y, w: 40, h: 40,
+  };
+  const room = roomOf(state);
+  const changedRoom = { ...room, elements: [...room.elements, column] };
+  const saved = saveRoomLayout(state, changedRoom, state.tables, NEXT, TIME);
+  assert.deepEqual(saved.room, changedRoom);
+  assert.deepEqual(saved.serviceTimeline?.[DATE], state.serviceTimeline[DATE]);
+  const planned = {
+    ...state,
+    serviceTimeline: {
+      ...state.serviceTimeline,
+      [NEXT]: [...state.serviceTimeline[NEXT], { ...previous, from: TIME + 30 }],
+    },
+  };
+  assert.throws(() => saveRoomLayout(planned, changedRoom, planned.tables, NEXT, TIME), /allestimento salvato/);
 });
 
 test("Room and furniture dimensions create new snapshots without position changes", () => {

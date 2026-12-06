@@ -25,6 +25,7 @@ import { layoutAt, nextLayoutTime, saveTimedLayout } from "./timeline";
 import { restaurantConfig } from "./restaurant.config";
 import {
   addCivilDays,
+  civilMinute,
   clock,
   localDate,
   minutes,
@@ -255,7 +256,8 @@ function assignmentCapacityForLayout(
   }, ids);
 }
 /** An overrun can delay a later planned turn without invalidating its booking.
- * New assignments still use resourceFree, which includes the actual release.
+ * A correction may also delay a booking made after a previously recorded early release.
+ * New assignments still use resourceFree, which includes the current actual release.
  */
 export function reservationConflict(a: Booking, b: Booking): boolean {
   if (!overlaps(a, b)) return false;
@@ -266,8 +268,10 @@ export function reservationConflict(a: Booking, b: Booking): boolean {
   return !(
     hasActualService(actual) &&
     (planned.status === "confirmed" || planned.status === "arrived") &&
-    stamp(planned.date, planned.time) >=
-      plannedDiningEnd(actual) + actual.reset * 60000
+    stamp(planned.date, planned.time) >= Math.min(
+      plannedDiningEnd(actual) + actual.reset * 60000,
+      actual.previousReleaseAt ?? Infinity,
+    )
   );
 }
 export function bookingDelay(
@@ -780,7 +784,7 @@ function assemblyWork(before: Assembly[], after: Assembly[]) {
   };
 }
 
-function arrangementShape(tables: Table[]): string {
+export function arrangementShape(tables: Table[]): string {
   if (tables.length <= 1) return "Tavolo singolo";
   if (tables.every((t) => t.x === tables[0].x) || tables.every((t) => t.y === tables[0].y))
     return "Linea";
@@ -881,7 +885,6 @@ function alternativeOptions(
   if (!geometryError && !originalRoutes?.error) {
     const eligible = targeted
       ? (ids: string[]) => ids.every((id) =>
-          !s.tables.find((t) => t.id === id)?.locked &&
           tableState(id, s, date, time) === "free")
       : undefined;
     const direct = fittingAssignments(s, request, s.bookings, eligible, false);
@@ -1303,6 +1306,7 @@ export function saveBooking(
   const next = structuredClone(state),
     previous = next.bookings.find((x) => x.id === b.id);
   const actual = { ...b };
+  if (actual.status !== "completed") delete actual.previousReleaseAt;
   if (b.status === "seated" && previous?.status !== "seated")
     actual.seatedAt = seatedAt;
   if (
@@ -1434,18 +1438,13 @@ export function transformTableUnit(
         : { ...t, x: t.x + dx, y: t.y + dy },
   );
 }
-export function moveTable(
+export function movableTableIds(
   state: AppState,
   id: string,
-  x: number,
-  y: number,
-  rotate: boolean,
   date: string,
   time: number,
-  snap = 25,
-): AppState {
-  const t = state.tables.find((t) => t.id === id);
-  if (!t) throw Error("Tavolo non trovato.");
+): string[] {
+  if (!state.tables.some((t) => t.id === id)) throw Error("Tavolo non trovato.");
   const ids = state.assemblies.find((g) => g.tableIds.includes(id))
     ?.tableIds ?? [id];
   if (state.tables.some((t) => ids.includes(t.id) && t.locked))
@@ -1457,6 +1456,20 @@ export function moveTable(
     throw Error(
       "Tavolo occupato: usa Sblocca posizione nei dettagli prima di spostarlo manualmente.",
     );
+  return ids;
+}
+
+export function moveTable(
+  state: AppState,
+  id: string,
+  x: number,
+  y: number,
+  rotate: boolean,
+  date: string,
+  time: number,
+  snap = 25,
+): AppState {
+  const ids = movableTableIds(state, id, date, time);
   const tables = transformTableUnit(state, id, x, y, rotate, snap);
   const next = {
     ...state,
@@ -1474,7 +1487,7 @@ export function moveTable(
       state.assemblies,
       state.settings.clearance,
       roomOf(state),
-    ) || validateBookings(next);
+    ) || validateOperationalCirculation(next) || validateBookings(next);
   if (error) throw Error(error);
   return next;
 }
@@ -1605,12 +1618,9 @@ export function saveRoomLayout(
     layoutFrom: stamp(date, time),
     revision: state.revision + 1,
   };
-  const bookingError = validateBookings(next);
-  if (bookingError) throw Error(bookingError);
-  const savedError = validateSavedLayouts({
-    ...next,
-    defaultLayout: undefined,
-  });
+  const operationalError = validateOperationalCirculation(next) || validateBookings(next);
+  if (operationalError) throw Error(operationalError);
+  const savedError = validateSavedLayouts({ ...next, defaultLayout: undefined }, date, time);
   if (savedError) throw Error(savedError);
   return next;
 }
@@ -1644,37 +1654,64 @@ export function separateRoomAssembly(
     throw Error(
       "Non è stata trovata una separazione valida nella sala attuale. Verifica ingombri e tavoli bloccati.",
     );
-  return {
+  const next = {
     ...state,
     tables: separated.tables,
     assemblies: separated.assemblies,
     ...(Number.isFinite(now) ? { layoutFrom: now } : {}),
     revision: state.revision + 1,
   };
+  const error = validateOperationalCirculation(next);
+  if (error) throw Error(error);
+  return next;
 }
 
-export function validateSavedLayouts(s: AppState): string | null {
+export function validateSavedLayouts(
+  s: AppState,
+  date = s.layoutDate ?? localDate(),
+  time = s.layoutTime ?? 0,
+): string | null {
+  const usedLayouts = new Set<ServiceLayout>();
+  for (const booking of s.bookings) {
+    if (!booking.tables.length || !["confirmed", "arrived", "seated"].includes(booking.status))
+      continue;
+    const serviceDate = bookingServiceDate(booking),
+      start = bookingMinute(booking),
+      release = interval(booking)[1],
+      end = release === Infinity ? Infinity : civilMinute(serviceDate, release),
+      initial = layoutAt(s, serviceDate, start),
+      frames = s.serviceTimeline?.[serviceDate] ?? [];
+    if (initial) usedLayouts.add(initial);
+    for (const frame of frames)
+      if (frame.from > start && frame.from < end) usedLayouts.add(frame);
+  }
+  const isFuture = (serviceDate: string, from: number) =>
+    serviceDate > date || (serviceDate === date && from > time);
   const layouts = [
-    ...(s.defaultLayout ? [s.defaultLayout] : []),
-    ...Object.values(s.serviceLayouts ?? {}),
-    ...Object.values(s.serviceTimeline ?? {}).flat(),
+    ...(s.defaultLayout ? [{ layout: s.defaultLayout, reusable: true }] : []),
+    ...Object.entries(s.serviceLayouts ?? {}).map(([serviceDate, layout]) => ({
+      layout,
+      reusable: isFuture(serviceDate, (s.serviceTimeline?.[serviceDate]?.[0]?.from ?? Infinity) - 1),
+    })),
+    ...Object.entries(s.serviceTimeline ?? {}).flatMap(([serviceDate, frames]) =>
+      frames.map((layout) => ({ layout, reusable: isFuture(serviceDate, layout.from) })),
+    ),
   ];
-  for (const layout of layouts) {
-    const tables = s.tables.map((t) => {
-      const p = layout.positions.find((p) => p.id === t.id);
-      if (!p) return t;
-      const rotated = Math.abs(t.rotation - p.rotation) % 180 === 90;
-      return { ...t, ...p, w: rotated ? t.h : t.w, h: rotated ? t.w : t.h };
-    });
+  for (const { layout, reusable } of layouts) {
+    const operational = reusable || usedLayouts.has(layout);
+    const snapshotInventory = !operational && layout.room ? layout.inventory : undefined;
+    const tables = tablesForLayout({ tables: snapshotInventory ?? s.tables }, layout);
     const assemblies = layout.assemblies.filter((g) =>
       g.tableIds.every((id) => tables.some((t) => t.id === id)),
     );
     const error = validLayout(
       tables,
       assemblies,
-      s.settings.clearance,
-      roomOf(s),
-    );
+      // Archived snapshots have no clearance setting. The current setting
+      // applies to reusable or booked layouts, not to the past room.
+      snapshotInventory ? 0 : s.settings.clearance,
+      snapshotInventory ? layout.room : roomOf(s),
+    ) || (operational && validateOperationalCirculation({ ...s, tables, assemblies }));
     if (error)
       return `La modifica invalida un allestimento salvato: ${error} Modifica prima la disposizione interessata.`;
   }

@@ -52,6 +52,21 @@ test("alternatives distinguish confirmed insufficiency from an available single 
   assert.equal(one.proposals[0].comparison?.shape, "Tavolo singolo");
 });
 
+test("a verified alternative can assign a free position-locked table without moving it", () => {
+  const locked = { ...table("T1", 100), locked: true };
+  const request = booking("a");
+  const state = bookingContext(fixture([locked], [request]), request);
+  const [proposal] = optimizeAlternatives(state, date, time, request.id).proposals;
+  assert.deepEqual(proposal.tables, [locked]);
+  const draft = previewAssembly(state, date, time, locked.id, [], request, undefined, proposal);
+  assert.equal(draft.error, null);
+  const assigned = commitAssembly(state, draft, date, time, request);
+  assert.deepEqual(assigned.tables, [locked]);
+  assert.deepEqual(assigned.bookings[0].tables, [locked.id]);
+  const taken = { ...state, bookings: [request, booking("taken", { status: "confirmed", tables: [locked.id] })] };
+  assert.equal(optimizeAlternatives(taken, date, time, request.id).proposals.length, 0);
+});
+
 test("several meaningful alternatives survive the shortlist and stay independent", () => {
   const start = fixture(
     Array.from({ length: 10 }, (_, i) => table(`T${i + 1}`, 70 + i * 145)),

@@ -75,6 +75,7 @@ export class ArchiveRepository {
   readonly key = restaurantConfig.storageKey;
   private expectedRaw: string | null | undefined;
   private generation: number;
+  private replacementEpoch = 0;
   private writable = false;
   private migrationOriginal?: string;
   error = "";
@@ -83,6 +84,9 @@ export class ArchiveRepository {
     private lease: SessionLease,
   ) {
     this.generation = lease.generation;
+  }
+  get epoch() {
+    return this.replacementEpoch;
   }
   private assert() {
     this.lease.assert();
@@ -134,8 +138,13 @@ export class ArchiveRepository {
       );
     }
   }
-  save(state: AppState): boolean {
+  // Only callers from the initial archive may omit the epoch.
+  save(state: AppState, epoch = 0): boolean {
     try {
+      if (epoch !== this.epoch)
+        throw Error(
+          "L’archivio è stato sostituito. Le modifiche precedenti non possono essere salvate.",
+        );
       if (!this.writable)
         throw Error(
           "Archivio in recupero: le scritture operative sono sospese.",
@@ -249,6 +258,7 @@ export class ArchiveRepository {
       }
       throw error;
     }
+    this.replacementEpoch++;
     return state;
   }
   reset() {

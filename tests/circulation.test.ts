@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { changeBookingStatus } from "../src/bookingActions";
 import { assessCirculation } from "../src/circulation";
-import type { RoomPlan, Table } from "../src/types";
+import { createDemo } from "../src/data";
+import { moveTable, saveRoomLayout, stamp, validateOperationalCirculation } from "../src/engine";
+import { applyInventoryDraft } from "../src/inventory";
+import type { Booking, RoomPlan, Table } from "../src/types";
 
 const table = (id: string, x: number, y: number): Table => ({
   id, x, y, w: 100, h: 100, seats: 4, rotation: 0, zone: "any", locked: false,
@@ -82,4 +86,29 @@ test("marked passages remain navigable and an absent door is reported", () => {
   const seats = { T1: [{ x: 330, y: 200, w: 40, h: 20 }] };
   assert.equal(assessCirculation(marked, [t], seats, 90, 120).error, null);
   assert.match(assessCirculation({ ...marked, elements: [] }, [t], seats, 90, 120).error ?? "", /porta/);
+});
+
+test("operational moves, inventory, floor plans and first seating enforce configured passages", () => {
+  const date = "2026-12-06", time = 1170;
+  const demo = createDemo(date);
+  const { tables: demoTables, ...base } = demo;
+  const table = { ...demoTables.find((table) => table.id === "T10")!, x: 180, y: 220 };
+  const booking: Booking = {
+    id: "A", name: "Prenotazione demo", date, time: "19:30", guests: 2, duration: 45,
+    reset: 15, status: "confirmed", tables: ["T10"], zone: "any", notes: "",
+  };
+  const current = {
+    ...base, defaultLayout: undefined, room: room(), tables: [table], assemblies: [], bookings: [booking],
+  };
+  const before = structuredClone(current);
+  assert.equal(validateOperationalCirculation(current), null);
+  const legacyNarrow = { ...current, tables: [{ ...table, x: 80 }] };
+  assert.throws(() => moveTable(current, table.id, 80, 220, false, date, time, 1), /32 cm.*50 cm/);
+  assert.throws(() => applyInventoryDraft(current, legacyNarrow, current.revision, date, time), /32 cm.*50 cm/);
+  assert.throws(() => changeBookingStatus(legacyNarrow, "A", "seated", stamp(date, time)), /32 cm.*50 cm/);
+  const wall = { id: "wall", kind: "wall" as const, label: "Muretto", x: 0, y: 440, w: 700, h: 25 };
+  const blocked = room([wall]);
+  assert.throws(() => saveRoomLayout(current, blocked, current.tables, date, time), /0 cm.*50 cm/);
+  assert.equal(changeBookingStatus(current, "A", "seated", stamp(date, time)).bookings[0].status, "seated");
+  assert.deepEqual(current, before);
 });

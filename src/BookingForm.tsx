@@ -27,6 +27,7 @@ export function BookingForm({
   onCompose,
   onInputChange,
   composing,
+  composeTriggerRef,
 }: {
   booking: Booking;
   isNew: boolean;
@@ -38,6 +39,7 @@ export function BookingForm({
   onCompose: (booking: Booking, automatic: boolean) => void;
   onInputChange?: () => void;
   composing: boolean;
+  composeTriggerRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const [b, setB] = useState({ ...booking }),
     [error, setError] = useState("");
@@ -146,6 +148,10 @@ export function BookingForm({
     } catch (e) {
       setError((e as Error).message);
     }
+  };
+  const compose = (trigger: HTMLButtonElement, mode: "manual" | "automatic") => {
+    if (composeTriggerRef) composeTriggerRef.current = trigger;
+    submit(mode);
   };
   return (
     <Modal onClose={close} label="Prenotazione">
@@ -422,7 +428,7 @@ export function BookingForm({
                     className="button secondary small"
                     type="button"
                     disabled={composing}
-                    onClick={() => submit("manual")}
+                    onClick={(event) => compose(event.currentTarget, "manual")}
                   >
                     <Plus size={15} />
                     {booking.tables.length ? "Cambia tavolata" : "Aggiungi tavolo"}
@@ -431,7 +437,7 @@ export function BookingForm({
                     className="button secondary small"
                     type="button"
                     disabled={composing}
-                    onClick={() => submit("automatic")}
+                    onClick={(event) => compose(event.currentTarget, "automatic")}
                   >
                     <Sparkles size={15} />
                     {composing ? "Ricerca in corso…" : "Trova disposizioni"}

@@ -90,6 +90,8 @@ export interface Booking {
   notes: string;
   seatedAt?: number;
   endedAt?: number;
+  /** Earliest recorded release before a correction, including reset. */
+  previousReleaseAt?: number;
   issue?: string;
   resizeFrom?: string[];
   assignmentPaused?: boolean;
