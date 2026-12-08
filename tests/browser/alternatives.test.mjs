@@ -166,7 +166,7 @@ test("close a shift comparison after viewing another plan without changing the a
   assert.deepEqual(await archive(page), initial);
 });
 
-test("the 45-person demo retains its 49-seat reference and keeps overlapping bookings in place", async (t) => {
+test("the 45-person demo compares the L and two rows without changing other assignments", async (t) => {
   const page = await openPage(t);
   await button(page, "Mostra sala alle 18:00").click();
   const initial = await archive(page);
@@ -180,15 +180,29 @@ test("the 45-person demo retains its 49-seat reference and keeps overlapping boo
   const currentTables = await previewTables(editor);
   const seats = editor.locator(".assembly-table.base .assembly-chair, .assembly-table.movable .assembly-chair");
   assert.equal(await seats.count(), 49);
-  const occupiedIds = initial.bookings.filter(b => ["demo-2", "demo-3", "demo-4"].includes(b.id)).flatMap(b => b.tables);
-  const reserved = currentTables.filter(t => occupiedIds.includes(t.id));
+  const reservedIds = initial.bookings.filter(b => ["demo-2", "demo-3", "demo-4"].includes(b.id)).flatMap(b => b.tables);
+  const reserved = currentTables.filter(t => reservedIds.includes(t.id));
   assert.equal(reserved.length, 10);
-  for (const option of await editor.getByRole("radio", { name: /Proposta \d/i }).all()) {
-    await option.click();
-    assert.ok(await seats.count() >= 45);
-    const candidate = await previewTables(editor);
-    assert.deepEqual(candidate.filter(t => occupiedIds.includes(t.id)), reserved);
-  }
+
+  const l = editor.getByRole("radio", { name: /Proposta \d+ · L$/i });
+  await l.click();
+  assert.equal(await seats.count(), 45);
+  assert.deepEqual((await previewTables(editor)).filter(t => reservedIds.includes(t.id)), reserved);
+
+  const rows = editor.getByRole("radio", { name: /Due tavolate parallele/i });
+  assert.match(await rows.innerText(), /21 \+ 24 posti/);
+  assert.match(await rows.innerText(), /Passaggio minimo 50 cm/);
+  await rows.click();
+  assert.equal(await seats.count(), 45);
+  const candidate = await previewTables(editor);
+  const relocated = initial.bookings.find(b => b.id === "demo-2").tables;
+  const stationary = reservedIds.filter(id => !relocated.includes(id));
+  assert.deepEqual(candidate.filter(t => stationary.includes(t.id)), reserved.filter(t => stationary.includes(t.id)));
+  const moved = relocated.map(id => candidate.find(t => t.id === id));
+  assert.ok(moved.every(t => t.y >= 520 && t.x === moved[0].x));
+  assert.equal(moved[1].y - moved[0].y, 66);
+  assert.equal(moved[2].y - moved[1].y, 66);
+
   await button(editor, "Chiudi composizione").click();
   assert.deepEqual(await archive(page), initial);
 });
