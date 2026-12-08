@@ -1,7 +1,7 @@
 import { restaurantConfig } from "./restaurant.config";
 import type { AppState, Assembly, Booking, RoomPlan, Table } from "./types";
 import { localDate } from "./engine";
-import { configureSeating } from "./geometry";
+import { chooseAssemblySeating, configureSeating } from "./geometry";
 
 const tableModule = 66;
 const clearance = 25;
@@ -126,6 +126,57 @@ export function createDemo(date = localDate()): AppState {
       guestPassage: 50,
       serviceAisle: 50,
     },
+  };
+}
+
+/** A measured starting point for the two upper rows in this demonstration room. */
+export function demoParallelBanquet(state: AppState): {
+  tables: Table[];
+  groups: Assembly[];
+} | undefined {
+  const { room } = state;
+  if (!room || room.w !== demoRoom.w || room.h !== demoRoom.h || state.tables.length !== 19)
+    return;
+  // The configurable maneuver zone can change which seats fit in the first row.
+  const fixedFeatures = demoRoom.elements.filter(({ id }) => id !== "banquet-turn");
+  const currentFeatures = room.elements.filter(({ id }) => id !== "banquet-turn");
+  const sameRoom = currentFeatures.length === fixedFeatures.length && fixedFeatures.every((original) => {
+    const element = currentFeatures.find(({ id }) => id === original.id);
+    return element && element.kind === original.kind && element.x === original.x &&
+      element.y === original.y && element.w === original.w && element.h === original.h &&
+      element.side === original.side && element.accessDepth === original.accessDepth;
+  });
+  if (!sameRoom) return;
+
+  const inventory = Array.from({ length: 19 }, (_, i) => state.tables.find(({ id }) => id === `T${i + 1}`));
+  if (!inventory.every((table, i) => {
+    const rectangular = i < 9;
+    return table && table.seatProfile === (rectangular ? "rectangle6" : "square4") &&
+      Math.min(table.w, table.h) === shortSide &&
+      Math.max(table.w, table.h) === (rectangular ? longSide : shortSide);
+  })) return;
+
+  const positions = new Map<string, { x: number; y: number; vertical: boolean }>();
+  for (let i = 0; i < 8; i++)
+    positions.set(`T${i + 1}`, { x: 8 + (i % 4) * longSide, y: i < 4 ? banquetY : 310, vertical: false });
+  positions.set("T9", { x: banquetX, y: 522, vertical: true });
+  for (let i = 0; i < 3; i++)
+    positions.set(`T${i + 10}`, { x: banquetX, y: 800 + i * shortSide, vertical: true });
+
+  const tables = state.tables.map((table) => {
+    const position = positions.get(table.id);
+    if (!position) return table;
+    const template = demoTable(Number(table.id.slice(1)), position.x, position.y, position.vertical);
+    const { x, y, w, h, rotation } = template;
+    return { ...table, x, y, w, h, rotation };
+  });
+  const rows: Assembly[] = [
+    { id: "demo-banquet-row-1", label: "Prima tavolata alta", tableIds: ["T1", "T2", "T3", "T4"], capacity: 0 },
+    { id: "demo-banquet-row-2", label: "Seconda tavolata alta", tableIds: ["T5", "T6", "T7", "T8"], capacity: 0 },
+  ];
+  return {
+    tables,
+    groups: rows.map((row) => chooseAssemblySeating(tables, rows, row.id, 24, room, state.settings.clearance)),
   };
 }
 

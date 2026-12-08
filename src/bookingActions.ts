@@ -10,6 +10,7 @@ import {
   interval,
   reservationConflict,
   resourceFree,
+  sameSplitAssignmentRows,
   saveBooking,
   stamp,
   tableState,
@@ -30,6 +31,7 @@ const protectedFields: Array<keyof Booking> = [
   "duration",
   "reset",
   "tables",
+  "splitSeating",
 ];
 export function changeBookingStatus(
   state: AppState,
@@ -81,6 +83,7 @@ function layoutForSeating(state: AppState, at: number): AppState {
     ? {
         ...state,
         tables: tablesForLayout(state, layout),
+        room: layout.room ?? state.room,
         assemblies: layout.assemblies.filter((group) =>
           group.tableIds.every((id) => state.tables.some((table) => table.id === id)),
         ),
@@ -98,6 +101,7 @@ function applyBookingStatus(
   delete b.previousReleaseAt;
   if (status === "pending" || status === "cancelled") {
     b.tables = [];
+    delete b.splitSeating;
     delete b.seatedAt;
     delete b.endedAt;
     if (status === "pending") {
@@ -105,7 +109,9 @@ function applyBookingStatus(
       const group = state.assemblies.find((g) =>
         g.tableIds.some((t) => old?.tables.includes(t)),
       );
-      b.resizeFrom = group ? [...group.tableIds] : old?.resizeFrom;
+      b.resizeFrom = old?.splitSeating
+        ? [...old.tables]
+        : group ? [...group.tableIds] : old?.resizeFrom;
       b.issue =
         "Da assegnare. Puoi modificare i dettagli e ricalcolare la sala.";
     } else {
@@ -139,12 +145,20 @@ function applyBookingStatus(
     delete b.assignmentPaused;
     const actual = status === "seated" || status === "completed";
     const seating = status === "seated" ? layoutForSeating(state, now) : undefined;
-    const matchesSeatingLayout = (tables: string[]) => {
+    const matchesSeatingLayout = (
+      tables: string[],
+      splitSeating: Booking["splitSeating"],
+    ) => {
       if (!seating) return true;
       const assigned = effectiveTableIds(tables, state.assemblies),
         present = effectiveTableIds(tables, seating.assemblies);
-      return assignmentCapacity(seating, tables) >= b.guests &&
-        assigned.length === present.length && assigned.every((id) => present.includes(id));
+      if (
+        assignmentCapacity(seating, tables, splitSeating) < b.guests ||
+        assigned.length !== present.length ||
+        !assigned.every((id) => present.includes(id))
+      )
+        return false;
+      return !splitSeating || sameSplitAssignmentRows(state.assemblies, seating.assemblies, tables);
     };
     const blockingAtSeating = (tables: string[]) => {
       if (status !== "seated") return undefined;
@@ -163,14 +177,14 @@ function applyBookingStatus(
       !old ||
       old.status === "pending" ||
       !b.tables.length ||
-      assignmentCapacity(state, b.tables) < b.guests;
+      assignmentCapacity(state, b.tables, b.splitSeating) < b.guests;
     if (needsAssignment) {
       if (actual) {
         const request: Booking =
           status === "seated" ? { ...b, status: "confirmed" } : b;
         if (
-          assignmentCapacity(state, b.tables) < b.guests ||
-          !matchesSeatingLayout(b.tables) ||
+          assignmentCapacity(state, b.tables, b.splitSeating) < b.guests ||
+          !matchesSeatingLayout(b.tables, b.splitSeating) ||
           !resourceFree(
             b.tables,
             request,
@@ -182,15 +196,16 @@ function applyBookingStatus(
         ) {
           const assignment = findAssignment(
             state,
-            request,
+            { ...request, splitSeating: undefined },
             state.bookings,
-            (ids) => matchesSeatingLayout(ids) && !blockingAtSeating(ids),
+            (ids) => matchesSeatingLayout(ids, undefined) && !blockingAtSeating(ids),
           );
           if (!assignment)
             throw Error(
               "Non ci sono tavoli disponibili per registrare questo servizio. Salva la richiesta Da assegnare per preparare un allestimento.",
             );
           b.tables = [...assignment.tableIds];
+          delete b.splitSeating;
         }
       } else {
         const context = old
@@ -204,6 +219,8 @@ function applyBookingStatus(
         const assigned = candidate.bookings.find((x) => x.id === id)!;
         if (assigned.status === "pending") return candidate;
         b.tables = [...assigned.tables];
+        if (assigned.splitSeating) b.splitSeating = true;
+        else delete b.splitSeating;
       }
     }
     const blocking = blockingAtSeating(b.tables);
@@ -212,7 +229,7 @@ function applyBookingStatus(
         `Il tavolo è ancora impegnato da ${blocking.name}. Concludi il servizio o riassegna la prenotazione.`,
       );
     if (seating) {
-      if (!matchesSeatingLayout(b.tables))
+      if (!matchesSeatingLayout(b.tables, b.splitSeating))
         throw Error(
           "La composizione assegnata non è disponibile all’ora effettiva di accomodamento. Riassegna la prenotazione nella fascia di servizio o prepara un nuovo allestimento.",
         );

@@ -14,6 +14,9 @@ import { assessCirculation } from "./circulation";
 import { bounds, configureSeating, validLayout } from "./geometry";
 import {
   joinedSeatUpperBound,
+  areParallelRows,
+  planBanquetVariants,
+  verifyBanquetVariant,
   planJoin,
   planRoomTables,
   planSeparate,
@@ -23,6 +26,7 @@ import {
 import { roomOf, validateRoom } from "./room";
 import { layoutAt, nextLayoutTime, saveTimedLayout } from "./timeline";
 import { restaurantConfig } from "./restaurant.config";
+import { demoParallelBanquet } from "./data";
 import {
   addCivilDays,
   civilMinute,
@@ -193,6 +197,7 @@ function fittingAssignments(
         !validateBookingTimeline(s, {
           ...b,
           tables: o.tableIds,
+          splitSeating: undefined,
           status: b.status === "pending" ? "confirmed" : b.status,
         }),
     )
@@ -210,13 +215,37 @@ function fittingAssignments(
       );
     });
 }
-export function assignmentCapacity(s: AppState, ids: string[]): number {
+export function splitAssignmentRows(assemblies: Assembly[], ids: string[]): [Assembly, Assembly] | undefined {
+  const selected = new Set(ids);
+  const rows = assemblies.filter((group) => group.tableIds.some((id) => selected.has(id)));
+  if (
+    rows.length !== 2 || rows[0].id === rows[1].id ||
+    rows.some((row) => row.tableIds.length < 2) ||
+    rows.flatMap((row) => row.tableIds).length !== ids.length ||
+    new Set(rows.flatMap((row) => row.tableIds)).size !== ids.length ||
+    rows.some((row) => row.tableIds.some((id) => !selected.has(id)))
+  ) return undefined;
+  return [rows[0], rows[1]];
+}
+
+export function sameSplitAssignmentRows(first: Assembly[], second: Assembly[], ids: string[]): boolean {
+  const before = splitAssignmentRows(first, ids), after = splitAssignmentRows(second, ids);
+  return !!before && !!after && before.every((row) => after.some((other) => groupMembers(row) === groupMembers(other)));
+}
+
+export function assignmentCapacity(s: AppState, ids: string[], splitSeating?: true): number {
   if (
     !ids.length ||
     new Set(ids).size !== ids.length ||
     ids.some((id) => !s.tables.some((t) => t.id === id))
   )
     return 0;
+  if (splitSeating) {
+    const rows = splitAssignmentRows(s.assemblies, ids);
+    return rows && areParallelRows(s.tables, rows)
+      ? rows.reduce((total, row) => total + assignmentCapacity(s, row.tableIds), 0)
+      : 0;
+  }
   const assembly = s.assemblies.find((g) =>
     ids.every((id) => g.tableIds.includes(id)),
   );
@@ -245,6 +274,7 @@ function assignmentCapacityForLayout(
   s: AppState,
   ids: string[],
   layout: ServiceLayout,
+  splitSeating?: true,
 ): number {
   const usesHead = layout.assemblies.some(
     (g) => ids.some((id) => g.seating?.[id] === "long-sides-with-head"),
@@ -252,8 +282,8 @@ function assignmentCapacityForLayout(
   return assignmentCapacity({
     ...s,
     assemblies: layout.assemblies,
-    ...(usesHead ? { tables: tablesForLayout(s, layout), room: layout.room ?? s.room } : {}),
-  }, ids);
+    ...(usesHead || splitSeating ? { tables: tablesForLayout(s, layout), room: layout.room ?? s.room } : {}),
+  }, ids, splitSeating);
 }
 /** An overrun can delay a later planned turn without invalidating its booking.
  * A correction may also delay a booking made after a previously recorded early release.
@@ -338,8 +368,9 @@ export function validateBookingTimeline(
     (f) => f.from > start && stamp(date, f.from) < end,
   )) {
     if (
-      assignmentCapacityForLayout(s, b.tables, frame) <
+      assignmentCapacityForLayout(s, b.tables, frame, b.splitSeating) <
         b.guests ||
+      (b.splitSeating && !sameSplitAssignmentRows(original.assemblies, frame.assemblies, b.tables)) ||
       JSON.stringify(effectiveTableIds(b.tables, frame.assemblies).sort()) !==
         JSON.stringify(ids)
     )
@@ -387,10 +418,11 @@ export function validateBookings(
       ? undefined
       : layoutAt(s, bookingServiceDate(b), bookingMinute(b));
     const capacity = layout
-      ? assignmentCapacityForLayout(s, b.tables, layout)
+      ? assignmentCapacityForLayout(s, b.tables, layout, b.splitSeating)
       : assignmentCapacity(
           usesCurrent ? s : { ...s, assemblies: [] },
           b.tables,
+          b.splitSeating,
         );
     if (capacity < b.guests)
       return `La composizione non è adatta alla prenotazione ${b.name}.`;
@@ -754,6 +786,7 @@ interface PartialArrangement {
   assigned: string[];
   minimumPassage?: number;
   shape?: string;
+  reflowBookingId?: string;
 }
 
 function movedTables(before: Map<string, Table>, after: Table[]): string[] {
@@ -863,6 +896,8 @@ function alternativeOptions(
     ids: string[],
     minimumPassage?: number,
     shape?: string,
+    splitSeating?: true,
+    reflow = false,
   ) => {
     const next = {
       ...s,
@@ -872,13 +907,16 @@ function alternativeOptions(
         ...b,
         status: request.status === "arrived" ? "arrived" : "confirmed",
         tables: [...ids],
+        splitSeating,
         issue: undefined,
         resizeFrom: undefined,
         assignmentPaused: undefined,
       } : b),
     };
-    if (validateBookings(next, -Infinity)) return;
-    options.push({ state: next, assigned: [...initial.assigned, request.id], minimumPassage, shape });
+    if (validateBookings(next, -Infinity)) return false;
+    options.push({ state: next, assigned: [...initial.assigned, request.id], minimumPassage, shape,
+      reflowBookingId: reflow ? request.id : undefined });
+    return true;
   };
   const geometryError = validLayout(s.tables, s.assemblies, s.settings.clearance, roomOf(s));
   const originalRoutes = geometryError ? undefined : operationalCirculation(s);
@@ -891,6 +929,19 @@ function alternativeOptions(
     for (const option of direct.slice(0, targeted ? 8 : 5))
       add(s.tables, s.assemblies, option.tableIds, originalRoutes?.minimumWidth);
     if (direct.length > (targeted ? 8 : 5)) report.exhausted = true;
+    const checkedPairs = new Set<string>();
+    for (const previous of [request, ...s.bookings]) {
+      if (!previous.splitSeating) continue;
+      const key = JSON.stringify([...previous.tables].sort());
+      if (checkedPairs.has(key)) continue;
+      checkedPairs.add(key);
+      const rows = splitAssignmentRows(s.assemblies, previous.tables);
+      if (!rows || rows.some((row) => assignmentCapacity(s, row.tableIds) >= request.guests) ||
+          assignmentCapacity(s, previous.tables, true) < request.guests ||
+          (eligible && !eligible(previous.tables)) ||
+          !resourceFree(previous.tables, request, s.bookings, s.assemblies, s)) continue;
+      add(s.tables, s.assemblies, previous.tables, originalRoutes?.minimumWidth, "Due tavolate parallele", true);
+    }
   } else if (originalRoutes?.error) report.circulationError = originalRoutes.error;
   if (Date.now() >= deadline) {
     report.exhausted = true;
@@ -973,6 +1024,40 @@ function alternativeOptions(
     report,
     { deadline: searchLimit, offer },
   );
+  const capacityHints = s.tables.filter((table) => movable.has(table.id)).map(joinedSeatUpperBound)
+    .sort((a, b) => b - a);
+  if (targeted && capacityHints.length >= 4 &&
+    request.guests > capacityHints.slice(0, 3).reduce((sum, seats) => sum + seats, 0) &&
+    request.guests <= capacityHints.reduce((sum, seats) => sum + seats, 0) && Date.now() < deadline) {
+    const hard = reflowProtectedTables(s, date, time);
+    const reflowMovable = new Set(s.tables.filter((table) => !hard.has(table.id)).map((table) => table.id));
+    // The target may give up part of its current composition. Other groups move
+    // as complete units and keep their assignments and declared capacities.
+    const work = { ...s, assemblies: s.assemblies.filter((group) =>
+      !group.tableIds.every((id) => movable.has(id) && request.tables.includes(id)),
+    ) };
+    const accept = (variant: NonNullable<ReturnType<typeof verifyBanquetVariant>>) => {
+      const ids = variant.groups.flatMap((group) => group.tableIds);
+      const proposed = {
+        tables: variant.tables,
+        assemblies: variant.assemblies,
+        bookings: s.bookings,
+        reflowBookingId: request.id,
+      };
+      if (validateProposalProtection(s, proposed, date, time)) return false;
+      return add(variant.tables, variant.assemblies, ids, variant.minimumPassage,
+        variant.shape, variant.groups.length === 2 ? true : undefined, true);
+    };
+    const seed = demoParallelBanquet(work);
+    const preferred = seed && seed.groups.every((group) => group.tableIds.every((id) => movable.has(id)))
+      ? verifyBanquetVariant(work, request, seed.tables, seed.groups, "Due tavolate parallele")
+      : undefined;
+    const seeded = preferred && accept(preferred);
+    planBanquetVariants(work, request, movable, reflowMovable, deadline, accept,
+      seeded ? [preferred.shape] : []);
+    report.searchedBanquet = true;
+    report.exhausted = true;
+  }
   return options;
 }
 
@@ -1002,12 +1087,15 @@ function comparisonFor(
     shape: placed.length === 1
       ? arrangement.shape ?? arrangementShape(s.tables.filter((t) => resources[0].includes(t.id)))
       : undefined,
-    usableSeats: placed.reduce((n, b) => n + assignmentCapacity(s, b.tables), 0),
+    usableSeats: placed.reduce((n, b) => n + assignmentCapacity(s, b.tables, b.splitSeating), 0),
     guests: placed.reduce((n, b) => n + b.guests, 0),
     movedTables: moved.length,
     availableTables: availableTableIds.length,
     availableTableIds,
     minimumPassage: arrangement.minimumPassage,
+    seatGroups: placed.length === 1 && placed[0].splitSeating
+      ? splitAssignmentRows(s.assemblies, placed[0].tables)?.map(({ tableIds, capacity }) => ({ tableIds, capacity }))
+      : undefined,
     footprintArea: footprintArea / 10000,
   };
 }
@@ -1020,12 +1108,12 @@ export function optimizeAlternatives(
   targetBookingId?: string,
 ): ProposalSearch {
   const start = Date.now();
-  const deadline = start + 2500;
   const base = { ...structuredClone(state), layoutTime: viewTime };
   const target = targetBookingId === undefined
     ? undefined
     : base.bookings.find((b) => b.id === targetBookingId);
   const targeted = targetBookingId !== undefined;
+  const deadline = start + (targeted && target && target.guests > 18 ? 5200 : 2500);
   const requests = base.bookings.filter((b) =>
     bookingServiceDate(b) === date &&
     (targeted
@@ -1038,7 +1126,7 @@ export function optimizeAlternatives(
   const prepared: AppState = targeted ? {
     ...base,
     bookings: base.bookings.map((b): Booking => b === target && requestIds.includes(b.id)
-      ? { ...b, status: "pending", tables: [] }
+      ? { ...b, status: "pending", tables: [], splitSeating: undefined }
       : b),
   } : base;
   let beam: PartialArrangement[] = [{ state: prepared, assigned: [] }];
@@ -1077,7 +1165,13 @@ export function optimizeAlternatives(
       return true;
     });
     if (targeted) {
-      beam = unique.slice(0, 24);
+      const families = new Set<string>();
+      const distinctFamilies = unique.filter(({ shape }) => {
+        if (!shape || families.has(shape)) return false;
+        families.add(shape);
+        return true;
+      });
+      beam = [...distinctFamilies, ...unique.filter((candidate) => !distinctFamilies.includes(candidate))].slice(0, 24);
       continue;
     }
     const assignments = new Set<string>();
@@ -1139,6 +1233,7 @@ export function optimizeAlternatives(
       moved: [...new Set([...moved, ...work.affected])],
       diagnostics,
       elapsedMs: Date.now() - start,
+      ...(arrangement.reflowBookingId ? { reflowBookingId: arrangement.reflowBookingId } : {}),
       ...(isFallback ? {} : { comparison: comparisonFor(arrangement, requests, moved) }),
     };
   };
@@ -1176,12 +1271,18 @@ export function optimizeAlternatives(
     b.comparison!.availableTables - a.comparison!.availableTables;
   distinct.sort(compare);
   const proposals = distinct.slice(0, 1);
+  if (targeted && distinct.some((proposal) => proposal.reflowBookingId)) {
+    for (const proposal of distinct) {
+      if (!proposals.some((chosen) => chosen.comparison?.shape === proposal.comparison?.shape))
+        proposals.push(proposal);
+    }
+  }
   for (const objective of [
     (p: Proposal) => p.comparison!.movedTables,
     (p: Proposal) => p.comparison!.footprintArea!,
     (p: Proposal) => -p.comparison!.availableTables,
   ]) {
-    if (proposals.length === 3) break;
+    if (proposals.length >= 3) break;
     const alternate = distinct.filter((p) => !proposals.includes(p))
       .sort((a, b) => b.assigned.length - a.assigned.length || objective(a) - objective(b) || compare(a, b))[0];
     if (alternate) proposals.push(alternate);
@@ -1211,6 +1312,10 @@ export function optimizeAlternatives(
     proposals: proposals.map((proposal) => structuredClone(proposal)),
     fallback: asProposal({ state: base, assigned: [] }, true),
     exhausted,
+    ...(targetBookingId && reports.get(targetBookingId)?.searchedBanquet ? {
+      missingShapes: ["E", "Due tavolate parallele"].filter((shape) =>
+        !proposals.some((proposal) => proposal.comparison?.shape === shape)),
+    } : {}),
   };
 }
 
@@ -1226,46 +1331,8 @@ export function applyProposal(
     throw Error(
       "L’orario visualizzato è cambiato: ricalcola e approva la nuova proposta.",
     );
-  const protectedIds = protectedAutomaticTables(state, date, time);
-  // A confirmed reduction may detach unlocked members from a manually locked
-  // component. The explicit lock stays on that component, not on released tables.
-  for (const group of state.assemblies) {
-    const reduced = state.bookings.some((b) =>
-      b.resizeFrom?.some((id) => group.tableIds.includes(id)),
-    );
-    if (
-      reduced &&
-      !p.assemblies.some((g) => g.id === group.id) &&
-      !group.tableIds.some((id) => automaticHold(state, id, date, time))
-    ) {
-      for (const id of group.tableIds)
-        if (!state.tables.find((t) => t.id === id)?.locked)
-          protectedIds.delete(id);
-    }
-  }
-  if (
-    state.tables.some((old) => {
-      const t = p.tables.find((t) => t.id === old.id);
-      const explicit =
-        p.manualMoved?.includes(old.id) &&
-        old.manualMoveAllowed &&
-        !old.locked &&
-        tableState(old.id, state, date, time) !== "cleaning";
-      return (
-        protectedIds.has(old.id) &&
-        !explicit &&
-        (!t ||
-          t.x !== old.x ||
-          t.y !== old.y ||
-          t.w !== old.w ||
-          t.h !== old.h ||
-          t.rotation !== old.rotation)
-      );
-    })
-  )
-    throw Error(
-      "La proposta sposterebbe un tavolo occupato o bloccato: ricalcola la disposizione.",
-    );
+  const protectionError = validateProposalProtection(state, p, date, time);
+  if (protectionError) throw Error(protectionError);
   const next = {
     ...state,
     tables: p.tables,
@@ -1297,6 +1364,110 @@ export function applyProposal(
       captureLayout(state),
     ),
   };
+}
+
+export function validateProposalProtection(
+  state: AppState,
+  p: Pick<Proposal, "tables" | "assemblies" | "bookings" | "manualMoved" | "reflowBookingId">,
+  date: string,
+  time: number,
+): string | null {
+  const target = p.reflowBookingId;
+  const protectedIds = target ? reflowProtectedTables(state, date, time) : protectedAutomaticTables(state, date, time);
+  if (target) {
+    const original = state.bookings.find((booking) => booking.id === target);
+    const others = state.bookings.filter((booking) => booking.id !== target);
+    if ((original && !["pending", "confirmed", "arrived"].includes(original.status)) ||
+      JSON.stringify(others) !== JSON.stringify(p.bookings.filter((booking) => booking.id !== target)))
+      return "Il riallestimento deve conservare tutte le altre prenotazioni.";
+    const inventorySignature = (table: Table) => {
+      const { x, y, w, h, rotation, ...furniture } = table;
+      return JSON.stringify([furniture, Math.min(w, h), Math.max(w, h)]);
+    };
+    const proposedTables = new Map(p.tables.map((table) => [table.id, table]));
+    if (p.tables.length !== state.tables.length || state.tables.some((table) => {
+      const next = proposedTables.get(table.id);
+      return !next || inventorySignature(table) !== inventorySignature(next);
+    })) return "Il riallestimento deve conservare tutti i tavoli e le loro misure.";
+    const held = new Set(others.filter((booking) =>
+      ["confirmed", "arrived", "seated"].includes(booking.status) && bookingUsesCurrentLayout(state, booking),
+    ).flatMap((booking) => bookingTableIds(state, booking)));
+    for (const id of protectedIds) held.add(id);
+    const checkedGroups = new Set<string>();
+    for (const id of held) {
+      const old = state.assemblies.find((group) => group.tableIds.includes(id));
+      const next = p.assemblies.find((group) => group.tableIds.includes(id));
+      const signature = (group?: Assembly) => group && { ...group, capacity: undefined };
+      if (JSON.stringify(signature(old)) !== JSON.stringify(signature(next)) ||
+          (old && next && (next.capacity < 1 || next.capacity > old.capacity)))
+        return "Il riallestimento deve conservare le composizioni delle altre prenotazioni.";
+      if (old && !checkedGroups.has(old.id)) {
+        checkedGroups.add(old.id);
+        const before = state.tables.filter((table) => old.tableIds.includes(table.id));
+        const after = old.tableIds.map((id) => proposedTables.get(id)!);
+        if (!sameRigidGeometry(before, after))
+          return "Le altre composizioni possono essere spostate soltanto mantenendo la geometria del gruppo.";
+      }
+    }
+  }
+  // A confirmed reduction may detach unlocked members from a manually locked
+  // component. The explicit lock stays on that component, not on released tables.
+  for (const group of state.assemblies) {
+    const reduced = state.bookings.some((b) =>
+      b.resizeFrom?.some((id) => group.tableIds.includes(id)),
+    );
+    if (!target &&
+      reduced &&
+      !p.assemblies.some((g) => g.id === group.id) &&
+      !group.tableIds.some((id) => automaticHold(state, id, date, time))
+    ) {
+      for (const id of group.tableIds)
+        if (!state.tables.find((t) => t.id === id)?.locked)
+          protectedIds.delete(id);
+    }
+  }
+  if (
+    state.tables.some((old) => {
+      const t = p.tables.find((t) => t.id === old.id);
+      const explicit =
+        !target && p.manualMoved?.includes(old.id) &&
+        old.manualMoveAllowed &&
+        !old.locked &&
+        tableState(old.id, state, date, time) !== "cleaning";
+      return (
+        protectedIds.has(old.id) &&
+        !explicit &&
+        (!t ||
+          t.x !== old.x ||
+          t.y !== old.y ||
+          t.w !== old.w ||
+          t.h !== old.h ||
+          t.rotation !== old.rotation)
+      );
+    })
+  )
+    return "La proposta sposterebbe un tavolo occupato o bloccato: ricalcola la disposizione.";
+  return null;
+}
+
+function sameRigidGeometry(before: Table[], after: Table[]): boolean {
+  const first = bounds(before), second = bounds(after);
+  const next = new Map(after.map((table) => [table.id, table]));
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  return [0, 1, 2, 3].some((turn) => before.every((table) => {
+    const moved = next.get(table.id)!;
+    const x = table.x - first.x, y = table.y - first.y;
+    const poses = [
+      [x, y],
+      [first.h - y - table.h, x],
+      [first.w - x - table.w, first.h - y - table.h],
+      [y, first.w - x - table.w],
+    ];
+    const [dx, dy] = poses[turn];
+    return near(moved.x - second.x, dx) && near(moved.y - second.y, dy) &&
+      near(moved.w, turn % 2 ? table.h : table.w) && near(moved.h, turn % 2 ? table.w : table.h) &&
+      Math.abs(moved.rotation - table.rotation) % 180 === (turn % 2 ? 90 : 0);
+  }));
 }
 export function saveBooking(
   state: AppState,
@@ -1346,15 +1517,17 @@ export function saveBooking(
     (b.guests < previous.guests || oversized || previous.resizeFrom?.length);
   if (b.status === "cancelled") {
     actual.tables = [];
+    delete actual.splitSeating;
     actual.issue = undefined;
     actual.resizeFrom = undefined;
   } else if (resize) {
     actual.tables = [];
+    delete actual.splitSeating;
     actual.status = "pending";
-    actual.resizeFrom = [...oldGroup.tableIds];
+    actual.resizeFrom = previous.splitSeating ? [...previous.tables] : [...oldGroup.tableIds];
     actual.issue = `Prenotazione aggiornata a ${b.guests} persone. Ricalcoliamo la composizione e liberiamo i tavoli in eccesso.`;
   } else if (b.status !== "completed") {
-    const previousCapacity = assignmentCapacity(next, b.tables);
+    const previousCapacity = assignmentCapacity(next, b.tables, b.splitSeating);
     if (
       rescheduled ||
       previousCapacity < b.guests ||
@@ -1365,6 +1538,7 @@ export function saveBooking(
       const best = findAssignment(next, b, others);
       if (best) {
         actual.tables = best.tableIds;
+        delete actual.splitSeating;
         actual.status = b.status === "pending" ? "confirmed" : b.status;
         actual.issue = undefined;
         if (
@@ -1383,6 +1557,7 @@ export function saveBooking(
             "Impossibile accomodare: non ci sono tavoli disponibili.",
           );
         actual.tables = [];
+        delete actual.splitSeating;
         actual.status = "pending";
         actual.issue =
           "Prenotazione salvata. Cerchiamo una composizione e ricalcoliamo gli spazi della sala.";
@@ -1399,6 +1574,7 @@ export function saveBooking(
   if (timelineError) {
     actual.status = "pending";
     actual.tables = [];
+    delete actual.splitSeating;
     actual.issue = timelineError;
   }
   next.revision++;
@@ -1520,6 +1696,12 @@ function protectedAutomaticTables(state: AppState, date: string, time: number) {
     .filter((table) => automaticHold(state, table.id, date, time))
     .map((table) => table.id);
   return new Set([...ids, ...effectiveTableIds(additional, state.assemblies)]);
+}
+
+function reflowProtectedTables(state: AppState, date: string, time: number) {
+  const protectedIds = protectedRoomTables(state, date, time);
+  const cleaning = state.tables.filter((table) => tableState(table.id, state, date, time) === "cleaning");
+  return new Set([...protectedIds, ...effectiveTableIds(cleaning.map((table) => table.id), state.assemblies)]);
 }
 
 export function validateOperationalCirculation(state: AppState): string | null {

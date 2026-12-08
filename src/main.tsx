@@ -384,6 +384,7 @@ function App({
       ...booking,
       status: previous?.status ?? booking.status,
       tables: previous?.tables ?? [],
+      splitSeating: previous?.splitSeating,
     };
     const source = {
       ...context,
@@ -432,7 +433,7 @@ function App({
     const assigned = next.bookings.find((b) => b.id === booking.id);
     setSelected(assigned?.tables[0] ?? null);
     setInspectorTab("table");
-    notify(`Tavolata confermata · ${assigned?.tables.join(" + ") ?? booking.name}`);
+    notify(`${assigned?.splitSeating ? "Tavolate confermate" : "Tavolata confermata"} · ${assigned?.tables.join(" + ") ?? booking.name}`);
   };
   const [planRequest, setPlanRequest] = useState<{
     source: AppState;
@@ -1486,6 +1487,7 @@ function App({
                       ...b,
                       tables: [],
                       status: "pending",
+                      splitSeating: undefined,
                       seatedAt: undefined,
                       endedAt: undefined,
                       assignmentPaused: undefined,
@@ -2252,6 +2254,7 @@ function FloorPlan({
           );
           const currentBooking = currentBookings.find((booking) => booking.status === "seated") ??
             currentBookings[0];
+          const sharedBooking = currentBooking?.splitSeating;
           const labelX = b.x + b.w / 2;
           const aboveSeats = Math.min(
             b.y - 44,
@@ -2268,7 +2271,7 @@ function FloorPlan({
               onPointerDown={(e) => begin(e, g.tableIds[0])}
               role="button"
               tabIndex={0}
-              aria-label={`Composizione ${g.label}, ${g.capacity} posti${currentBooking ? `, ${currentBooking.guests} prenotati` : ""}`}
+              aria-label={`Composizione ${g.label}, ${g.capacity} posti${currentBooking ? `, ${currentBooking.guests} prenotati${sharedBooking ? " sulle due tavolate" : ""}` : ""}`}
               onKeyDown={(e) => nudge(e, g.tableIds[0])}
             >
               {members.map((t) => (
@@ -2292,7 +2295,7 @@ function FloorPlan({
                 textAnchor="middle"
                 className="group-label"
               >
-                {currentBooking ? `${currentBooking.guests}/${g.capacity} COPERTI` : `${g.capacity} POSTI`}
+                {currentBooking && !sharedBooking ? `${currentBooking.guests}/${g.capacity} COPERTI` : `${g.capacity} POSTI`}
               </text>
             </g>
           );

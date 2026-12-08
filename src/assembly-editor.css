@@ -3,6 +3,8 @@
   --assembly-muted: #52624f;
   --assembly-base: #dceae3;
   --assembly-added: #e6edcd;
+  --assembly-second-row: #eee7f6;
+  --assembly-second-row-border: #66518a;
   --assembly-seat: #78937a;
   --assembly-guest: #176f65;
   --assembly-service: #835719;
@@ -138,6 +140,18 @@
   stroke: #35775e;
 }
 
+.assembly-table[data-seat-group="2"] .assembly-table-top {
+  fill: var(--assembly-second-row);
+  stroke: var(--assembly-second-row-border);
+  stroke-dasharray: 6 3;
+}
+
+.assembly-table[data-other-moved="true"] .assembly-table-top {
+  fill: #f5e7cc;
+  stroke: #8e5e1b;
+  stroke-width: 3;
+}
+
 .assembly-table.movable .assembly-table-top {
   fill: var(--assembly-added);
   stroke: #5a733f;
@@ -256,7 +270,12 @@
 }
 
 .assembly-key-base { background: var(--assembly-base); }
+.assembly-plan-legend .assembly-key-base[data-seat-group="2"] {
+  background: var(--assembly-second-row);
+  border: 1px dashed var(--assembly-second-row-border);
+}
 .assembly-key-added { background: var(--assembly-added); }
+.assembly-plan-legend .assembly-key-other-moved { background: #f5e7cc; border: 1px solid #8e5e1b; }
 .assembly-key-seat { background: var(--assembly-seat); }
 .assembly-key-changed { background: #b7cea3; }
 .assembly-plan-legend .assembly-key-removed { border: 1px dashed #a53d2a; }
@@ -318,6 +337,48 @@
   color: var(--assembly-muted);
   font-size: 13px;
   font-weight: 600;
+}
+
+.assembly-separated-rows h3,
+.assembly-other-bookings h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.assembly-separated-rows ul,
+.assembly-other-bookings ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assembly-separated-rows li,
+.assembly-other-bookings li {
+  display: grid;
+  gap: 3px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--assembly-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.assembly-separated-rows li {
+  border-inline-start: 3px solid #35775e;
+}
+
+.assembly-separated-rows li[data-seat-group="2"] {
+  border-inline-start: 3px dashed var(--assembly-second-row-border);
+}
+
+.assembly-separated-rows strong,
+.assembly-other-bookings strong {
+  color: var(--assembly-text);
 }
 
 .assembly-edges,

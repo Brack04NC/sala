@@ -97,4 +97,11 @@
   .proposal-choices-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .proposal-choices-grid[data-expanded="true"] {
+    max-height: 38dvh;
+    overflow-y: auto;
+    padding: 4px;
+    scroll-padding-block: 4px;
+  }
 }

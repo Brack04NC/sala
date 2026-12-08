@@ -57,6 +57,11 @@ function booking(b: any) {
     typeof b.time !== "string"
   )
     throw Error("Prenotazione non valida.");
+  if (b.splitSeating !== undefined && (
+    b.splitSeating !== true || b.tables.length < 4 ||
+    b.status === "pending" || b.status === "cancelled"
+  ))
+    throw Error("Assegnazione su due file non valida.");
   const startsAt = stamp(b.date, b.time);
   for (const key of ["seatedAt", "endedAt"])
     if (b[key] !== undefined && !finite(b[key]))

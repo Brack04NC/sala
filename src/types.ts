@@ -86,6 +86,8 @@ export interface Booking {
   reset: number;
   status: Status;
   tables: string[];
+  /** One party assigned across two complete, physically separate rows. */
+  splitSeating?: true;
   zone: Zone;
   notes: string;
   seatedAt?: number;
@@ -196,6 +198,7 @@ export interface Proposal {
   assigned: string[];
   unresolved: string[];
   manualMoved?: string[];
+  reflowBookingId?: string;
   diagnostics?: Record<string, string>;
   elapsedMs?: number;
   comparison?: ProposalComparison;
@@ -208,6 +211,7 @@ export interface ProposalComparison {
   availableTables: number;
   availableTableIds?: string[];
   minimumPassage?: number;
+  seatGroups?: Array<{ tableIds: string[]; capacity: number }>;
   footprintArea?: number;
   benefit?: string;
 }
@@ -215,6 +219,7 @@ export interface ProposalSearch {
   proposals: Proposal[];
   fallback: Proposal;
   exhausted: boolean;
+  missingShapes?: string[];
 }
 export const STATUS: Record<Status, string> = {
   pending: "Da assegnare",

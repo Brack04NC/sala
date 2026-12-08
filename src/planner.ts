@@ -12,6 +12,7 @@ import {
   configureSeating,
   envelope,
   intersects,
+  seatingSlots,
   validLayout,
 } from "./geometry";
 import { assessCirculation, type CirculationAssessment } from "./circulation";
@@ -24,6 +25,43 @@ export interface JoinedLayout {
   affected: string[];
   shape?: string;
   minimumPassage?: number;
+}
+export interface BanquetVariant {
+  tables: Table[];
+  assemblies: Assembly[];
+  groups: Assembly[];
+  shape: string;
+  minimumPassage?: number;
+}
+
+export function verifyBanquetVariant(
+  state: AppState,
+  booking: Booking,
+  tables: Table[],
+  groups: Assembly[],
+  shape: string,
+): BanquetVariant | undefined {
+  const room = roomOf(state), { clearance, guestPassage, serviceAisle } = state.settings;
+  const selected = new Set(groups.flatMap((group) => group.tableIds));
+  const external = state.assemblies.filter((group) => !group.tableIds.some((id) => selected.has(id)));
+  const seats = configureSeating(tables, [...external, ...groups], room, clearance);
+  const fitted = groups.map((group) => ({
+    ...group, capacity: group.tableIds.reduce((sum, id) => sum + (seats[id]?.length ?? 0), 0),
+  }));
+  const assemblies = [...external.map((group) => {
+    const capacity = group.tableIds.reduce((sum, id) => sum + (seats[id]?.length ?? 0), 0);
+    return capacity < group.capacity ? { ...group, capacity } : group;
+  }), ...fitted];
+  if (
+    fitted.reduce((sum, group) => sum + group.capacity, 0) < booking.guests ||
+    (fitted.length === 2 && !areParallelRows(tables, fitted)) ||
+    validLayout(tables, assemblies, clearance, room)
+  ) return;
+  const circulation = guestPassage || serviceAisle
+    ? assessCirculation(room, tables, seats, guestPassage ?? 0, serviceAisle ?? 0)
+    : undefined;
+  if (circulation?.error) return;
+  return { tables, assemblies, groups: fitted, shape, minimumPassage: circulation?.minimumWidth };
 }
 interface Unit {
   ids: string[];
@@ -38,6 +76,7 @@ interface SearchBudget {
 }
 export interface JoinSearchReport {
   exhausted: boolean;
+  searchedBanquet?: boolean;
   circulationError?: string;
   configurationError?: string;
 }
@@ -415,6 +454,224 @@ function* joinShapes(order: Table[], vertical: boolean, variants: boolean) {
       yield offer("E", mirror(e));
     }
   }
+}
+
+export function areParallelRows(tables: Table[], groups: Assembly[]): boolean {
+  if (groups.length !== 2) return false;
+  const [a, b] = groups.map((group) => group.tableIds.flatMap((id) =>
+    tables.filter((table) => table.id === id),
+  ));
+  if (a.length < 2 || b.length < 2) return false;
+  const first = bounds(a), second = bounds(b);
+  return (
+    a.every((t) => t.y === a[0].y) && b.every((t) => t.y === b[0].y) &&
+    Math.min(first.x + first.w, second.x + second.w) > Math.max(first.x, second.x) &&
+    (first.y + first.h < second.y || second.y + second.h < first.y)
+  ) || (
+    a.every((t) => t.x === a[0].x) && b.every((t) => t.x === b[0].x) &&
+    Math.min(first.y + first.h, second.y + second.h) > Math.max(first.y, second.y) &&
+    (first.x + first.w < second.x || second.x + second.w < first.x)
+  );
+}
+
+/** Pack untouched compositions as rigid units around new tables and chair footprints. */
+function packBanquet(
+  state: AppState,
+  placed: Table[],
+  groups: Assembly[],
+  movable: Set<string>,
+  preferAfter: number | undefined,
+  deadline: number,
+  accept: (tables: Table[]) => BanquetVariant | undefined,
+): BanquetVariant | undefined {
+  const room = roomOf(state), obstacles = forbiddenAreas(room);
+  const { clearance, guestPassage = 0, serviceAisle = 0 } = state.settings;
+  const kept = new Set(placed.map((t) => t.id));
+  const rest = state.tables.filter((t) => !kept.has(t.id));
+  const occupied = new Set(groups.flatMap((group) => group.tableIds));
+  const units = [
+    ...groups.filter((group) => group.tableIds.every((id) => !kept.has(id)))
+      .map((group) => rest.filter((t) => group.tableIds.includes(t.id))),
+    ...rest.filter((t) => !occupied.has(t.id)).map((table) => [table]),
+  ].sort((a, b) => {
+    const first = bounds(a), second = bounds(b);
+    return second.w * second.h - first.w * first.h;
+  });
+  const immovable = units.filter((unit) => unit.some((t) => !movable.has(t.id))).flat();
+  if (immovable.some((table) => placed.some((item) => intersects(item, table)))) return;
+  const allFixed = [...placed, ...immovable];
+  const fixedSeats = configureSeating(allFixed, groups, room, clearance);
+  const gap = Math.max(clearance, Math.min(guestPassage, serviceAisle) / 2);
+  const padding = (rect: Rect) => envelope(rect, gap);
+  const fixedBoxes = allFixed.flatMap((table) => [table, ...fixedSeats[table.id]]);
+  const fixedPadded = fixedBoxes.map(padding);
+  type Placement = { tables: Table[]; boxes: Rect[]; box: Rect; cost: number };
+  const options: Placement[][] = [];
+  for (const unit of units.filter((unit) => unit.every((t) => movable.has(t.id)))) {
+    const original = bounds(unit);
+    let oriented = unit.map((t) => ({ ...t, x: t.x - original.x, y: t.y - original.y }));
+    const choices: Placement[] = [];
+    const shapes = new Set<string>();
+    for (let turn = 0; turn < 4; turn++, oriented = rotateShape(oriented)) {
+      const signature = JSON.stringify(oriented.map(({ x, y, w, h }) => [x, y, w, h]));
+      if (shapes.has(signature)) continue;
+      shapes.add(signature);
+      const localSeats = configureSeating(oriented, groups, undefined, clearance);
+      const footprints = oriented.flatMap((t) => [t, ...localSeats[t.id]]);
+      const box = bounds(footprints);
+      const xs = anchors(room.w - box.w - box.x, [original.x, -box.x, gap - box.x,
+        room.w - box.w - box.x, room.w - box.w - box.x - gap]);
+      const ys = anchors(room.h - box.h - box.y, [original.y, -box.y, gap - box.y,
+        room.h - box.h - box.y, room.h - box.h - box.y - gap,
+        ...(preferAfter === undefined ? [] : [preferAfter, preferAfter - box.y])]);
+      for (const x of xs) {
+        if (Date.now() >= deadline) return;
+        if (x + box.x < 0) continue;
+        for (const y of ys) {
+          if (y + box.y < 0) continue;
+          const translated = footprints.map((r) => ({ ...r, x: r.x + x, y: r.y + y }));
+          if (translated.some((r) => obstacles.some((o) => intersects(r, o)))) continue;
+          const boxes = translated.map(padding);
+          if (boxes.some((r) => fixedPadded.some((other) => intersects(r, other)))) continue;
+          const penalty = preferAfter === undefined ? 0 : Math.max(0, preferAfter - y) * 20;
+          choices.push({
+            tables: oriented.map((t) => ({ ...t, x: t.x + x, y: t.y + y })),
+            boxes,
+            box: padding({ ...box, x: x + box.x, y: y + box.y }),
+            cost: penalty + Math.abs(x - original.x) + Math.abs(y - original.y) + (turn ? 45 : 0),
+          });
+        }
+      }
+    }
+    if (!choices.length) return;
+    choices.sort((a, b) => a.cost - b.cost);
+    options.push(choices.slice(0, 360));
+  }
+  options.sort((a, b) => a.length - b.length);
+  let visits = 0;
+  function pack(index: number, picked: Placement[]): BanquetVariant | undefined {
+    if (++visits > 25000 || Date.now() >= deadline) return;
+    if (index === options.length) {
+      const byId = new Map([...allFixed, ...picked.flatMap((item) => item.tables)].map((t) => [t.id, t]));
+      return accept(state.tables.map((t) => byId.get(t.id)!));
+    }
+    for (const choice of options[index]) {
+      if (picked.some((other) => intersects(choice.box, other.box) &&
+        choice.boxes.some((r) => other.boxes.some((rect) => intersects(r, rect))))) continue;
+      const result = pack(index + 1, [...picked, choice]);
+      if (result || Date.now() >= deadline || visits > 25000) return result;
+    }
+  }
+  return pack(0, []);
+}
+
+/** Search straight separated rows and connected families against the full room. */
+export function planBanquetVariants(
+  state: AppState,
+  booking: Booking,
+  available: Set<string>,
+  movable: Set<string>,
+  deadline: number,
+  accept: (variant: BanquetVariant) => boolean,
+  completedFamilies: string[] = [],
+): BanquetVariant[] {
+  const room = roomOf(state), obstacles = forbiddenAreas(room);
+  const { clearance, guestPassage = 0, serviceAisle = 0 } = state.settings;
+  const original = state.tables.filter((t) => available.has(t.id))
+    .sort((a, b) => Number(booking.tables.includes(b.id)) - Number(booking.tables.includes(a.id)) ||
+      joinedSeatUpperBound(b) - joinedSeatUpperBound(a));
+  if (original.length < 4 || original.reduce((n, table) => n + joinedSeatUpperBound(table), 0) < booking.guests)
+    return [];
+  const results: BanquetVariant[] = [];
+  const families = ["Due tavolate parallele", "E", "U", "Linea", "L", "Blocco"];
+  const seatDepth = Math.max(clearance, ...original.flatMap((t) => seatingSlots(t).map((seat) =>
+    Math.max(t.x - seat.x, t.y - seat.y, seat.x + seat.w - t.x - t.w, seat.y + seat.h - t.y - t.h),
+  )));
+  const margin = Math.max(guestPassage, serviceAisle) + seatDepth;
+  const partition = room.elements.filter((item) => item.kind === "column")
+    .sort((a, b) => a.y - b.y)[0];
+  function* placements(family: string): Generator<{ tables: Table[]; ids: string[][]; preferAfter?: number }> {
+    for (let size = 4; size <= original.length; size++) {
+      const order = original.slice(0, size);
+      if (order.reduce((n, table) => n + joinedSeatUpperBound(table), 0) < booking.guests) continue;
+      for (const vertical of [false, true]) {
+        const shapes = family === families[0] ? (function* () {
+          const first = row(order.slice(0, Math.ceil(size / 2)), vertical), second = row(order.slice(Math.ceil(size / 2)), vertical);
+          const box = bounds(first);
+          for (const space of [2 * seatDepth + serviceAisle, 2 * seatDepth + serviceAisle + 25]) {
+            const shift = (vertical ? box.w : box.h) + space;
+            yield {
+              tables: [...first, ...second.map((t) => ({ ...t, x: t.x + (vertical ? shift : 0), y: t.y + (vertical ? 0 : shift) }))],
+              ids: [first.map((t) => t.id), second.map((t) => t.id)],
+            };
+          }
+        })() : (function* () {
+          for (const shape of joinShapes(order, vertical, true))
+            if (shape.label === family) yield { tables: shape.tables, ids: [order.map((t) => t.id)] };
+        })();
+        for (const shape of shapes) {
+          const templates = shape.ids.map((tableIds, i): Assembly => ({ id: String(i), tableIds, capacity: 0, label: "" }));
+          const capacity = templates.reduce((sum, group) => sum + chooseAssemblySeating(
+            shape.tables, templates, group.id, booking.guests, undefined, clearance,
+          ).capacity, 0);
+          if (capacity < booking.guests) continue;
+          const box = bounds(shape.tables);
+          const xs = anchors(room.w - box.w, [margin, 5, 0, ...obstacles.map((o) => o.x - box.w)]);
+          const ys = anchors(room.h - box.h, [margin, ...obstacles.map((o) => o.y - box.h)]);
+          const attempts = xs.flatMap((x) => ys.map((y) => ({ x, y })));
+          const high = family === families[0] && partition;
+          attempts.sort((a, b) => high
+            ? Number(b.y + box.h <= partition.y) - Number(a.y + box.h <= partition.y) ||
+              Math.abs(a.y - margin) - Math.abs(b.y - margin) || Math.abs(a.x - 25) - Math.abs(b.x - 25)
+            : Math.abs(a.x - order[0].x) + Math.abs(a.y - order[0].y) -
+              Math.abs(b.x - order[0].x) - Math.abs(b.y - order[0].y));
+          let offered = 0;
+          for (const { x, y } of attempts) {
+            const tables = shape.tables.map((t) => ({ ...t, x: t.x + x, y: t.y + y }));
+            if (tables.some((t) => !legalBox(t, t.seatProfile ? 0 : clearance, room, obstacles))) continue;
+            yield { tables, ids: shape.ids, ...(high && y + box.h <= partition.y ? { preferAfter: partition.y + partition.h } : {}) };
+            // Sample each contact pattern before spending the budget on offsets.
+            if (++offered >= 8) break;
+          }
+        }
+      }
+    }
+  }
+  for (const [index, family] of families.entries()) {
+    if (Date.now() >= deadline) break;
+    if (completedFamilies.includes(family)) continue;
+    const familyDeadline = Math.min(deadline, Date.now() + (index < 2 ? 850 : 400));
+    for (const placement of placements(family)) {
+      if (Date.now() >= familyDeadline) break;
+      const selected = new Set(placement.ids.flat());
+      const external = state.assemblies.filter((group) => !group.tableIds.some((id) => selected.has(id)));
+      let groups: Assembly[] = placement.ids.map((tableIds, i) => ({
+        id: `join-${[...tableIds].sort().join("-")}`,
+        tableIds,
+        label: placement.ids.length > 1 ? `Tavolata ${i + 1}` : tableIds.join(" + "),
+        capacity: 0,
+      }));
+      // Initial capacity only depends on the banquet and permanent room features.
+      groups = groups.map((group) => chooseAssemblySeating(
+        placement.tables, [...external, ...groups], group.id, booking.guests, room, clearance,
+      ));
+      if (groups.reduce((sum, group) => sum + group.capacity, 0) < booking.guests ||
+          validLayout(placement.tables, groups, clearance, room)) continue;
+      if (guestPassage && serviceAisle && assessCirculation(
+        room, placement.tables, configureSeating(placement.tables, groups, room, clearance), guestPassage, serviceAisle,
+      ).error) continue;
+      const result = packBanquet(state, placement.tables, [...external, ...groups], movable, placement.preferAfter,
+        Math.min(familyDeadline, Date.now() + 420), (tables) => {
+          const candidate = verifyBanquetVariant(state, booking, tables, groups, family);
+          return candidate && accept(candidate) ? candidate : undefined;
+        });
+      if (result) {
+        results.push(result);
+        break;
+      }
+    }
+  }
+  return results;
 }
 
 export function planJoin(
