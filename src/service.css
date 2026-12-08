@@ -31,7 +31,7 @@
 }
 .feature-subtitle,
 .section-header p {
-  color: #7c897f;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
   margin-top: 7px;
@@ -54,13 +54,13 @@
 }
 .field-hint {
   font-size: 11px;
-  color: #7c897f;
+  color: var(--muted);
   line-height: 1.8;
   margin-top: 16px;
 }
 .soft-notice {
   font-size: 12px;
-  color: #7b877c;
+  color: var(--muted);
   line-height: 1.7;
   padding: 12px;
   background: var(--cream);
@@ -80,7 +80,7 @@
   padding: 8px 13px;
   font-size: 11px;
   border-radius: 6px;
-  color: #778573;
+  color: var(--muted);
   white-space: nowrap;
 }
 .segmented button.active {
@@ -156,13 +156,15 @@
 }
 .calendar-summary > span:last-child {
   font-size: 10px;
-  color: #95a18d;
+  color: var(--muted);
 }
 .day-calendar-scroll {
+  --calendar-row-label-width: 160px;
   overflow: auto;
   max-height: 790px;
   position: relative;
   border-bottom: 1px solid var(--line);
+  scroll-padding: 49px 0 0 var(--calendar-row-label-width);
 }
 .day-calendar {
   min-width: 900px;
@@ -177,7 +179,7 @@
   border-bottom: 1px solid var(--line);
 }
 .table-label {
-  width: 160px;
+  width: var(--calendar-row-label-width);
   flex-shrink: 0;
   position: sticky;
   left: 0;
@@ -193,7 +195,7 @@
 .day-header > .table-label {
   font-size: 8px;
   letter-spacing: 1.1px;
-  color: #8a9984;
+  color: var(--muted);
   z-index: 10;
   background: #f8faf3;
 }
@@ -204,7 +206,7 @@
 .table-label small {
   font-size: 9px;
   line-height: 1.35;
-  color: #8c9985;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -265,7 +267,10 @@
   border-right: 1px dashed #edf0e466;
   padding: 0;
 }
-.time-slot-buttons button:hover {
+.time-slot-buttons button:disabled {
+  background: repeating-linear-gradient(135deg, transparent 0 5px, #e6e9e1 5px 6px);
+}
+.time-slot-buttons button:not(:disabled):hover {
   background: #cddfbd38;
 }
 .time-slot-buttons button:focus-visible {
@@ -391,7 +396,7 @@
   gap: 12px;
   padding: 17px 23px;
   font-size: 9px;
-  color: #88937f;
+  color: var(--muted);
 }
 .calendar-legend > span {
   display: flex;
@@ -645,7 +650,7 @@
 .feature-intro p {
   font-size: 12px;
   line-height: 1.8;
-  color: #85917e;
+  color: var(--muted);
   margin-top: 9px;
 }
 .team-switches {
@@ -680,7 +685,7 @@
   display: block;
   font-size: 10px;
   margin-top: 5px;
-  color: #8d9985;
+  color: var(--muted);
 }
 .team-grid {
   display: grid;
@@ -729,7 +734,7 @@
 .team-empty {
   padding: 40px 10px;
   text-align: center;
-  color: #98a18e;
+  color: var(--muted);
   font-size: 12px;
 }
 .team-empty svg {
@@ -773,7 +778,7 @@
 .team-save > span {
   flex: 1;
   font-size: 11px;
-  color: #8a9680;
+  color: var(--muted);
 }
 .team-save .form-error {
   flex-basis: 100%;
@@ -818,7 +823,7 @@
   align-items: flex-start;
   padding: 15px 23px;
   background: #f7f9f1;
-  color: #839277;
+  color: var(--muted);
 }
 .history-info p {
   font-size: 10px;
@@ -900,7 +905,7 @@
 }
 .snapshot-detail p {
   font-size: 10px;
-  color: #8c9982;
+  color: var(--muted);
   line-height: 1.7;
   white-space: normal;
 }
@@ -911,7 +916,7 @@
   justify-content: space-between;
   gap: 10px;
   font-size: 10px;
-  color: #8b9881;
+  color: var(--muted);
   border-top: 1px solid var(--line);
 }
 .table-history-list {
@@ -980,7 +985,7 @@
 }
 .report-metric > span {
   font-size: 11px;
-  color: #8c9982;
+  color: var(--muted);
 }
 .report-metric > strong {
   display: block;
@@ -992,7 +997,7 @@
 }
 .report-metric > small {
   font-size: 9px;
-  color: #9aa58f;
+  color: var(--muted);
   line-height: 1.5;
 }
 .report-card {
@@ -1013,6 +1018,10 @@
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
 }
+.hour-chart:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
 .hour-column {
   flex: 1;
   min-width: 17px;
@@ -1025,7 +1034,7 @@
 }
 .hour-column > span {
   font-size: 9px;
-  color: #809170;
+  color: var(--muted);
 }
 .hour-column i {
   background: #dce7cb;
@@ -1039,17 +1048,17 @@
 }
 .hour-column small {
   font-size: 9px;
-  color: #93a286;
+  color: var(--muted);
   padding: 4px 0 10px;
 }
 .report-empty {
   text-align: center;
   padding: 30px 15px;
-  color: #9aa68d;
+  color: var(--muted);
 }
 .report-empty h3 {
   font-size: 13px;
-  color: #6d845b;
+  color: var(--muted);
   margin-top: 15px;
 }
 .report-empty p {
@@ -1117,7 +1126,7 @@
 }
 .restaurant-identity p {
   font-size: 11px;
-  color: #8b987f;
+  color: var(--muted);
   margin-top: 8px;
 }
 .restaurant-logo {
@@ -1179,17 +1188,17 @@
 }
 .suite-strip p {
   font-size: 10px;
-  color: #93a084;
+  color: var(--muted);
   line-height: 1.7;
   margin-top: 3px;
 }
 .suite-strip p b {
   font-weight: 500;
-  color: #70865d;
+  color: var(--muted);
 }
 .suite-strip > small {
   font-size: 9px;
-  color: #9baa8e;
+  color: var(--muted);
 }
 .restaurant-identity .tiny-badge {
   font-size: 9px;
@@ -1198,7 +1207,7 @@
 }
 .settings-card input[readonly] {
   background: #f7f9f3;
-  color: #809170;
+  color: var(--muted);
   cursor: default;
 }
 @media (min-width: 1025px) and (max-height: 850px) {
@@ -1311,8 +1320,10 @@
   .calendar-summary {
     padding: 13px 16px;
   }
+  .day-calendar-scroll {
+    --calendar-row-label-width: 123px;
+  }
   .table-label {
-    width: 123px;
     padding: 12px 10px;
   }
   .day-header > .table-label {
@@ -1550,7 +1561,7 @@ h1 {
 }
 .stripe-settings > p {
   font-size: 11px;
-  color: #8c987e;
+  color: var(--muted);
   line-height: 1.7;
   margin: 8px 0 12px;
 }
@@ -1560,7 +1571,7 @@ h1 {
   gap: 12px;
   padding: 8px 0;
   font-size: 12px;
-  color: #6e815d;
+  color: var(--muted);
 }
 .stripe-row > span {
   flex: 1;
@@ -1624,11 +1635,11 @@ h1 {
 }
 .inventory-choice span {
   font-size: 10px;
-  color: #7c8d70;
+  color: var(--muted);
 }
 .inventory-choice small {
   font-size: 9px;
-  color: #96a18a;
+  color: var(--muted);
 }
 .inventory-list > p {
   padding: 22px;
@@ -1700,7 +1711,7 @@ h1 {
 .inventory-preview p {
   text-align: center;
   font-size: 9px;
-  color: #8c9c7d;
+  color: var(--muted);
   margin-top: 11px;
 }
 .inventory-footer {
@@ -1714,7 +1725,7 @@ h1 {
 }
 .inventory-footer p {
   font-size: 11px;
-  color: #8b9a7a;
+  color: var(--muted);
   line-height: 1.7;
   flex: 1;
   min-width: 180px;

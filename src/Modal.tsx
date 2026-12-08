@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 /** Native modal dialogs make the background inert and contain focus, including nested dialogs. */
@@ -6,17 +6,19 @@ export function Modal({
   children,
   onClose,
   label,
+  returnFocusRef,
 }: {
   children: ReactNode;
   onClose: () => void;
   label?: string;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     const element = dialog.current!,
-      origin = document.activeElement as HTMLElement | null;
+      origin = returnFocusRef?.current ?? (document.activeElement as HTMLElement | null);
     element.showModal();
     const focus = element.querySelector<HTMLElement>(
       '[autofocus],input:not(:disabled),select:not(:disabled),button:not(:disabled),[tabindex="0"]',
@@ -58,7 +60,7 @@ export function Modal({
       element.close();
       if (origin?.isConnected) origin.focus();
     };
-  }, []);
+  }, [returnFocusRef]);
   return createPortal(
     <dialog
       className="modal-host"

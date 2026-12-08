@@ -4,6 +4,7 @@ import {
   protectedRoomTables,
   stamp,
   validateBookings,
+  validateOperationalCirculation,
   validateSavedLayouts,
 } from "./engine";
 import { SEAT_WIDTH, validLayout } from "./geometry";
@@ -160,20 +161,28 @@ function check(state: AppState, date: string, time: number) {
       state.assemblies,
       state.settings.clearance,
       roomOf(state),
-    ) || validateBookings(state, stamp(date, time));
+    ) || validateOperationalCirculation(state) || validateBookings(state, stamp(date, time));
   if (error) throw Error(error);
   return state;
 }
 export function parkTable(state: AppState, table: Table): Table {
   const room = roomOf(state),
     c = state.settings.clearance;
-  const fits = (t: Table) =>
-    !validLayout(
-      [...state.tables.filter((o) => o.id !== t.id), t],
-      state.assemblies,
-      c,
-      room,
-    );
+  const existing = state.tables.some((candidate) => candidate.id === table.id);
+  if (!existing) {
+    const accessError = validateOperationalCirculation(state);
+    if (accessError) throw Error(accessError);
+  }
+  const others = state.tables.filter((candidate) => candidate.id !== table.id);
+  let firstCirculationError: string | null = null;
+  const fits = (t: Table) => {
+    const tables = [...others, t];
+    if (validLayout(tables, state.assemblies, c, room)) return false;
+    if (existing) return true;
+    const error = validateOperationalCirculation({ ...state, tables });
+    firstCirculationError ??= error;
+    return !error;
+  };
   if (fits(table)) return table;
   const candidates: Table[] = [];
   for (let y = c; y + table.h + c <= room.h; y += 25)
@@ -189,7 +198,7 @@ export function parkTable(state: AppState, table: Table): Table {
   const found = candidates.find(fits);
   if (!found)
     throw Error(
-      "Nessuna posizione valida per questo tavolo. Modifica misure, disposizione o planimetria.",
+      firstCirculationError ?? "Nessuna posizione valida per questo tavolo. Modifica misure, disposizione o planimetria.",
     );
   return found;
 }
@@ -429,7 +438,7 @@ export function applyInventoryDraft(
       time,
     ),
   );
-  const error = validateSavedLayouts(next);
+  const error = validateSavedLayouts(next, date, time);
   if (error) throw Error(error);
   return next;
 }

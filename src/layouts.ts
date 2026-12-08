@@ -10,6 +10,7 @@ import {
   localDate,
   stamp,
   validateBookings,
+  validateOperationalCirculation,
 } from "./engine";
 import { validLayout } from "./geometry";
 import { planRoomTables } from "./planner";
@@ -251,7 +252,8 @@ function restore(
     layoutNotice: undefined,
   };
   const valid = (c: AppState) =>
-    !geometryError(c) && !validateBookings(c, stamp(date, time));
+    !geometryError(c) && !validateOperationalCirculation(c) &&
+    !validateBookings(c, stamp(date, time));
   const baseline = captureLayout(s);
   const stored = layoutAt(s, date, time);
   const save = (next: AppState) => {
@@ -453,7 +455,7 @@ export function deleteReservation(
   );
 }
 export function saveDefaultLayout(state: AppState): AppState {
-  const error = geometryError(state);
+  const error = geometryError(state) || validateOperationalCirculation(state);
   if (error) throw Error(error);
   return {
     ...initializeLayouts(state),
@@ -484,6 +486,8 @@ export function refreshDefaultLayout(
       );
     candidate = { ...candidate, tables: packed };
   }
+  const circulationError = validateOperationalCirculation(candidate);
+  if (circulationError) throw Error(`Disposizione predefinita: ${circulationError}`);
   return { ...next, defaultLayout: captureLayout(candidate) };
 }
 

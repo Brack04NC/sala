@@ -58,3 +58,37 @@ test("inventory keeps the footprint of a rotated table with a booking", async (t
   assert.deepEqual(await table(), { ...rotated, zone: "inner" });
   assert.deepEqual((await archive(page)).bookings, bookings);
 });
+
+test("a failed floor plan write keeps the draft available for retry", async (t) => {
+  const page = await openPage(t);
+  await navigate(page, "Impostazioni");
+  const editor = page.getByRole("region", { name: "Disegnatore della sala" });
+  const width = editor.getByLabel("Larghezza sala");
+  await width.fill("7.5");
+  await width.press("Tab");
+  const save = button(editor, "Salva planimetria");
+
+  await page.evaluate((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (target, value) {
+      if (target === key) {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Quota esaurita", "QuotaExceededError");
+      }
+      write.call(this, target, value);
+    };
+  }, restaurantConfig.storageKey);
+
+  await save.click();
+  await editor.getByText(/Salvataggio non riuscito.*Quota esaurita/).waitFor();
+  await editor.getByText("Bozza da salvare", { exact: true }).waitFor();
+  assert.equal(await width.inputValue(), "7.5");
+  assert.equal((await archive(page)).room.w, 700);
+
+  await save.click();
+  await editor.getByText("Planimetria salvata", { exact: true }).waitFor();
+  assert.equal((await archive(page)).room.w, 750);
+  await page.reload();
+  await navigate(page, "Impostazioni");
+  assert.equal(await width.inputValue(), "7.5");
+});

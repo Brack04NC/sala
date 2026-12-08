@@ -108,6 +108,20 @@ test("Event position includes a separate proportional reset segment", () => {
   assert.ok(Math.abs(p.width - (105 / 420) * 100) < 0.001);
   assert.ok(Math.abs(p.reset - (15 / 105) * 100) < 0.001);
 });
+test("Reset starts at its civil time across both daylight saving transitions", () => {
+  const dayMinutes = 1440;
+  for (const { date, duration, resetAt, endAt } of [
+    { date: "2026-03-29", duration: 45, resetAt: 195, endAt: 210 },
+    { date: "2026-10-25", duration: 120, resetAt: 150, endAt: 165 },
+  ]) {
+    const [event] = calendarEvents([b({ date, time: "01:30", duration })], date);
+    const position = eventPosition(event, date, 0, dayMinutes);
+    const displayedReset = position.left + position.width * (1 - position.reset / 100);
+    assert.equal(event.end - event.diningEnd, 15 * 60000);
+    assert.equal(Math.round((displayedReset * dayMinutes) / 100), resetAt);
+    assert.equal(Math.round(((position.left + position.width) * dayMinutes) / 100), endAt);
+  }
+});
 test("Overlapping events occupy separate lanes and exact end/start reuse a lane", () => {
   const events = calendarEvents(
     [

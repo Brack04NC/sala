@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent } from "react";
+import type { KeyboardEvent, PointerEvent, RefObject } from "react";
 import { Check, Plus, RotateCw, Trash2, Undo2, X } from "lucide-react";
 import {
   eligibleTableIds,
@@ -7,11 +7,11 @@ import {
   type AssemblyDraft,
   type AssemblyPlacement,
 } from "./assemblyDraft";
-import { configureSeating, sharedEdge } from "./geometry";
+import { bounds, configureSeating, sharedEdge } from "./geometry";
 import { assessCirculation } from "./circulation";
-import { effectiveTableIds } from "./engine";
+import { arrangementShape, assignmentCapacity, bookingTableIds, bookingUsesCurrentLayout, effectiveTableIds, overlaps } from "./engine";
 import { Modal, confirmDiscard, useUnsavedChanges } from "./Modal";
-import { ProposalChoices } from "./ProposalChoices";
+import { ProposalChoices, type ProposalDraftSummary } from "./ProposalChoices";
 import { RoomFeature, RoomSurface } from "./RoomDrawing";
 import { metres, roomOf } from "./room";
 import type { AppState, Booking, Proposal, Rect, Table, WallSide } from "./types";
@@ -55,6 +55,127 @@ function placedTable(table: Table, placement: AssemblyPlacement): Table {
   };
 }
 
+function movedTable(before: Table, after: Table): boolean {
+  return before.x !== after.x || before.y !== after.y || before.w !== after.w ||
+    before.h !== after.h || before.rotation !== after.rotation;
+}
+
+function assignmentImpacts(state: AppState, booking: Booking, proposal?: Proposal) {
+  const previousTables = new Map(state.tables.map((table) => [table.id, table]));
+  const positions = new Map(proposal?.tables.map((table) => [table.id, table]));
+  const next = proposal ? { ...state, tables: proposal.tables, assemblies: proposal.assemblies } : state;
+  return state.bookings.filter((other) => other.id !== booking.id && other.tables.length &&
+    other.status !== "cancelled" && other.status !== "pending" && overlaps(other, booking))
+    .map((other) => {
+      const tableIds = bookingTableIds(state, other);
+      const currentLayout = bookingUsesCurrentLayout(state, other);
+      const movedIds = proposal && currentLayout ? tableIds.filter((id) => {
+        const from = previousTables.get(id);
+        const to = positions.get(id);
+        return from && to && movedTable(from, to);
+      }) : [];
+      const before = currentLayout ? assignmentCapacity(state, tableIds, other.splitSeating) : undefined;
+      const after = proposal && currentLayout ? assignmentCapacity(next, tableIds, other.splitSeating) : before;
+      return { id: other.id, name: other.name, guests: other.guests, tableIds, movedIds, before, after };
+    });
+}
+
+function OtherAssignments({ impacts }: { impacts: ReturnType<typeof assignmentImpacts> }) {
+  if (!impacts.length) return null;
+  return (
+    <section className="assembly-other-bookings" aria-label="Altre prenotazioni sovrapposte">
+      <h3>Altre prenotazioni sovrapposte</h3>
+      <ul>
+        {impacts.map(({ id, name, guests, tableIds, movedIds, before, after }) => (
+          <li key={id}>
+            <strong>{name} · {guests} {guests === 1 ? "ospite" : "ospiti"}</strong>
+            <span>{tableIds.join(" + ")}</span>
+            {!!movedIds.length && <span>Tavoli spostati · {movedIds.join(" + ")}</span>}
+            {before !== after && <span>Posti utilizzabili · {before} → {after}</span>}
+            {!movedIds.length && before === after && <span>Invariata</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function previewLayout({
+  state, date, time, booking, layout, proposal, reference = false,
+  placements = layout.placements, dragPlacement,
+}: {
+  state: AppState;
+  date: string;
+  time: number;
+  booking: Booking;
+  layout: Layout;
+  proposal?: Proposal;
+  reference?: boolean;
+  placements?: AssemblyPlacement[];
+  dragPlacement?: AssemblyPlacement | null;
+}) {
+  const suggestion = !reference && layout.useProposal ? proposal : undefined;
+  const sourceTables = suggestion?.tables ?? state.tables;
+  const sourceGroups = suggestion?.assemblies ?? state.assemblies;
+  const assigned = (reference ? state.bookings : suggestion?.bookings)?.find((item) => item.id === booking.id);
+  const splitGroups = assigned?.splitSeating
+    ? sourceGroups.filter((group) => group.tableIds.every((id) => assigned.tables.includes(id)))
+    : [];
+  const originalGroup = sourceGroups.find((group) => group.tableIds.includes(layout.seed));
+  const baseIds = reference || splitGroups.length
+    ? effectiveTableIds(assigned?.tables ?? [], sourceGroups)
+    : originalGroup?.tableIds ?? (layout.seed ? [layout.seed] : []);
+  const ids = [...baseIds, ...layout.placements.map(({ id }) => id)];
+  const tables = sourceTables.map((table) => {
+    const placement = table.id === dragPlacement?.id
+      ? dragPlacement
+      : layout.placements.find(({ id }) => id === table.id);
+    return placement ? placedTable(table, placement) : table;
+  });
+  let draft: AssemblyDraft | null = null;
+  let checkError = "";
+  if (!reference && layout.seed) {
+    try {
+      draft = previewAssembly(state, date, time, layout.seed, placements, booking, undefined, suggestion);
+    } catch (reason) {
+      checkError = reason instanceof Error ? reason.message : String(reason);
+    }
+  }
+  const groups = draft && (!splitGroups.length || draft.groups) ? draft.assemblies : sourceGroups;
+  const seats = configureSeating(tables, groups, roomOf(state), state.settings.clearance);
+  const count = ids.reduce((sum, id) => sum + (seats[id]?.length ?? 0), 0);
+  return { suggestion, sourceTables, sourceGroups, baseIds, ids, tables, draft, checkError, seats, count, splitGroups };
+}
+
+function summarizeDraft(
+  preview: ReturnType<typeof previewLayout>,
+  state: AppState,
+  choices: string[],
+  guests: number,
+  checking: boolean,
+): ProposalDraftSummary {
+  const { tables, ids, seats, count, draft } = preview;
+  const members = tables.filter(({ id }) => ids.includes(id));
+  const footprint = members.length ? bounds([...members, ...members.flatMap(({ id }) => seats[id] ?? [])]) : undefined;
+  const movedTables = tables.filter((table) => {
+    const before = state.tables.find(({ id }) => id === table.id);
+    return before && movedTable(before, table);
+  }).length;
+  const passage = draft?.circulation?.minimumWidth;
+  return {
+    tableIds: ids,
+    comparison: {
+      shape: members.length ? arrangementShape(members) : undefined,
+      usableSeats: count,
+      guests,
+      movedTables,
+      availableTables: choices.filter((id) => !ids.includes(id)).length,
+      minimumPassage: !checking && passage !== undefined && Number.isFinite(passage) ? Math.round(passage) : undefined,
+      footprintArea: footprint ? footprint.w * footprint.h / 10000 : undefined,
+    },
+  };
+}
+
 function initialLayout(
   booking: Booking,
   choices: string[],
@@ -62,7 +183,7 @@ function initialLayout(
   suggestion?: Proposal,
 ): Layout {
   const suggested = suggestion?.bookings.find((b) => b.id === booking.id);
-  const suggestedTable = suggested?.tables.find((id) => choices.includes(id));
+  const suggestedTable = suggested?.tables[0];
   const seed = suggestedTable ?? [tableId, ...booking.tables].find(
     (id): id is string => !!id && choices.includes(id),
   ) ?? "";
@@ -132,6 +253,7 @@ export function AssemblyEditor({
   searched = false,
   stale = false,
   message,
+  returnFocusRef,
   onConfirm,
   onClose,
 }: {
@@ -144,6 +266,7 @@ export function AssemblyEditor({
   searched?: boolean;
   stale?: boolean;
   message?: string;
+  returnFocusRef?: RefObject<HTMLButtonElement | null>;
   onConfirm: (draft: AssemblyDraft) => void;
   onClose: () => void;
 }) {
@@ -193,20 +316,57 @@ export function AssemblyEditor({
     return () => clearTimeout(timer);
   }, [dragPlacement]);
 
-  const suggestion = !reference && layout.useProposal ? selectedSeed : undefined;
-  const sourceTables = suggestion?.tables ?? state.tables;
-  const sourceGroups = suggestion?.assemblies ?? state.assemblies;
-  const originalGroup = sourceGroups.find((g) => g.tableIds.includes(layout.seed));
-  const baseIds = reference
-    ? effectiveTableIds(state.bookings.find((b) => b.id === booking.id)?.tables ?? [], state.assemblies)
-    : originalGroup?.tableIds ?? (layout.seed ? [layout.seed] : []);
-  const ids = [...baseIds, ...layout.placements.map((p) => p.id)];
-  const tables = useMemo(() => sourceTables.map((t) => {
-    const p = t.id === dragPlacement?.id
-      ? dragPlacement
-      : layout.placements.find(({ id }) => id === t.id);
-    return p ? placedTable(t, p) : t;
-  }), [sourceTables, dragPlacement, layout.placements]);
+  const committedPreviews = useMemo(() => proposals.map((proposal, index) => {
+    const entry = drafts[index];
+    return entry?.history.length
+      ? previewLayout({ state, date, time, booking, layout: entry.layout, proposal })
+      : undefined;
+  }), [state, date, time, booking, drafts, proposals]);
+  const selectedDraft = selectedProposal === null ? undefined : committedPreviews[selectedProposal];
+  const hasCheckedDrag = !!dragPlacement;
+  const checkedPlacements = useMemo(
+    () => hasCheckedDrag && checkedDrag
+      ? layout.placements.map((p) => p.id === checkedDrag.id ? checkedDrag : p)
+      : layout.placements,
+    [hasCheckedDrag, checkedDrag, layout.placements],
+  );
+  const preview = useMemo(
+    () => selectedDraft && !dragPlacement
+      ? selectedDraft
+      : previewLayout({
+          state, date, time, booking, layout, proposal: selectedSeed,
+          placements: checkedPlacements, dragPlacement, reference,
+        }),
+    [selectedDraft, state, date, time, booking, layout, selectedSeed, checkedPlacements, dragPlacement, reference],
+  );
+  const { suggestion, sourceTables, sourceGroups, baseIds, ids, tables, draft, checkError, seats, count } = preview;
+  const splitRows = draft?.groups ?? preview.splitGroups;
+  const splitRowByTable = new Map(splitRows.flatMap((group, index) => group.tableIds.map((id) => [id, index + 1] as const)));
+  const referenceSummary = useMemo(() => {
+    if (!proposals.length) return undefined;
+    const current = previewLayout({
+      state, date, time, booking, layout: { seed: "", placements: [], useProposal: false }, reference: true,
+    });
+    const members = current.tables.filter(({ id }) => current.ids.includes(id));
+    if (!members.length) return undefined;
+    return {
+      shape: current.splitGroups.length ? "Tavolate separate" : arrangementShape(members),
+      usableSeats: current.count,
+      seatGroups: current.splitGroups.map((group) => ({
+        tableIds: group.tableIds,
+        capacity: group.tableIds.reduce((total, id) => total + (current.seats[id]?.length ?? 0), 0),
+      })),
+    };
+  }, [state, date, time, booking, proposals.length]);
+  const overlapReference = useMemo(() => assignmentImpacts(state, booking), [state, booking]);
+  const proposalImpacts = useMemo(
+    () => proposals.map((proposal) => assignmentImpacts(state, booking, proposal)),
+    [state, booking, proposals],
+  );
+  const visibleImpacts = selectedProposal !== null && suggestion
+    ? proposalImpacts[selectedProposal]
+    : overlapReference;
+  const movedOtherTables = new Set(visibleImpacts.flatMap(({ movedIds }) => movedIds));
   const active = tables.find((t) => t.id === activeId && layout.placements.some((p) => p.id === t.id))
     ?? tables.find((t) => t.id === layout.placements.at(-1)?.id);
   const anchors = tables.filter((t) => t.id !== active?.id && ids.includes(t.id));
@@ -232,39 +392,12 @@ export function AssemblyEditor({
   const pickedType = catalogue.has(type) ? type : catalogue.keys().next().value ?? "";
   const inventory = catalogue.get(pickedType) ?? [];
   const picked = inventory.find((t) => t.id === inventoryId) ?? inventory[0];
-  const hasCheckedDrag = !!dragPlacement;
-  const checkedPlacements = useMemo(
-    () => hasCheckedDrag && checkedDrag
-      ? layout.placements.map((p) => p.id === checkedDrag.id ? checkedDrag : p)
-      : layout.placements,
-    [hasCheckedDrag, checkedDrag, layout.placements],
-  );
-  const { draft, checkError } = useMemo(
-    () => {
-      try {
-        return {
-          draft: !reference && layout.seed ? previewAssembly(
-            state, date, time, layout.seed, checkedPlacements, booking, undefined, suggestion,
-          ) : null,
-          checkError: "",
-        };
-      } catch (reason) {
-        return { draft: null, checkError: reason instanceof Error ? reason.message : String(reason) };
-      }
-    },
-    [reference, state, date, time, layout.seed, checkedPlacements, booking, suggestion],
-  );
+  const lockedBase = sourceTables.some(({ id, locked }) => locked && baseIds.includes(id));
   const room = roomOf(state);
-  const groups = draft?.assemblies ?? sourceGroups;
-  const seats = useMemo(
-    () => configureSeating(tables, groups, room, state.settings.clearance),
-    [tables, groups, room, state.settings.clearance],
-  );
   const baseline = useMemo(
     () => configureSeating(sourceTables, sourceGroups, room, state.settings.clearance),
     [sourceTables, sourceGroups, room, state.settings.clearance],
   );
-  const count = ids.reduce((sum, id) => sum + (seats[id]?.length ?? 0), 0);
   const originalCount = baseIds.reduce((sum, id) => sum + (baseline[id]?.length ?? 0), 0);
   const nominal = tables.filter((t) => ids.includes(t.id)).reduce((sum, t) => sum + t.seats, 0);
   const baseCount = baseIds.reduce((sum, id) => sum + (seats[id]?.length ?? 0), 0);
@@ -278,9 +411,12 @@ export function AssemblyEditor({
     [reference, room, sourceTables, baseline, guestPassage, serviceAisle],
   );
   const circulation = draft?.circulation ?? referenceCirculation;
-  const freeTableIds = reference ? choices : suggestion?.comparison?.availableTableIds;
+  const freeTableIds = reference || selectedDraft ? choices : suggestion?.comparison?.availableTableIds;
   const setupOperations = suggestion?.moved.length ? suggestion.operations : [];
   const stalePreview = dragPlacement !== null && dragPlacement !== checkedDrag;
+  const draftSummaries = useMemo(() => committedPreviews.map((entry, index) => entry
+    ? summarizeDraft(index === selectedProposal ? preview : entry, state, choices, booking.guests, index === selectedProposal && stalePreview)
+    : undefined), [committedPreviews, selectedProposal, preview, state, choices, booking.guests, stalePreview]);
   const removedSeats = sourceTables.flatMap((table) =>
     (baseline[table.id] ?? []).filter((seat) =>
       !(seats[table.id] ?? []).some((current) => sameFootprint(seat, current)),
@@ -313,7 +449,7 @@ export function AssemblyEditor({
     });
   }
   function add() {
-    if (!picked) return;
+    if (!picked || lockedBase || splitRows.length) return;
     if (!layout.seed) {
       change({ ...layout, seed: picked.id, placements: [] });
       return;
@@ -437,14 +573,23 @@ export function AssemblyEditor({
     if (confirmDiscard(dirty)) onClose();
   };
 
-  const groupSeats = dragPlacement ? count : draft?.group?.capacity ?? count;
+  const groupSeats = count;
   const canConfirm = !reference && !stale && draft && !draft.error && groupSeats >= booking.guests && !dragPlacement && !stalePreview;
   const minimum = circulation?.minimumWidth;
   const bottleneck = circulation?.bottleneck;
-  const heading = reference ? "Disposizione attuale" : layout.seed ? "Componi i tavoli" : "Scegli il tavolo di partenza";
+  const heading = reference ? "Disposizione attuale" : splitRows.length ? "Tavolate separate"
+    : layout.seed ? "Componi i tavoli" : "Scegli il tavolo di partenza";
+  const setupDetails = setupOperations.length > 0 && (
+    <details className="assembly-setup-details">
+      <summary>{selectedDraft ? "Allestimento di partenza" : "Allestimento proposto"}</summary>
+      <ul>
+        {setupOperations.map((operation) => <li key={operation}>{operation}</li>)}
+      </ul>
+    </details>
+  );
 
   return (
-    <Modal onClose={close} label="Componi i tavoli">
+    <Modal onClose={close} label="Componi i tavoli" returnFocusRef={returnFocusRef}>
       <section className="assembly-editor">
         <header className="assembly-editor-header">
           <div>
@@ -460,7 +605,12 @@ export function AssemblyEditor({
             proposals={proposals}
             selected={selectedProposal}
             onSelect={selectProposal}
-            edited={proposals.flatMap((_, index) => drafts[index]?.history.length ? [index] : [])}
+            draftSummaries={draftSummaries}
+            referenceSummary={referenceSummary}
+            otherChanges={proposalImpacts.map((impacts) => ({
+              total: impacts.length,
+              changed: impacts.filter(({ movedIds, before, after }) => movedIds.length || before !== after).length,
+            }))}
             scope="booking"
           />
         )}
@@ -506,10 +656,13 @@ export function AssemblyEditor({
                 const selectable = !reference && !layout.seed && choices.includes(table.id);
                 const available = !base && !movable && freeTableIds?.includes(table.id);
                 const selected = table.id === active?.id;
+                const splitRow = splitRowByTable.get(table.id);
                 return (
                   <g
                     key={table.id}
                     className={`assembly-table${base ? " base" : ""}${movable ? " movable" : ""}${selectable ? " selectable" : ""}${selected ? " selected" : ""}${available ? " available" : ""}`}
+                    data-seat-group={splitRow}
+                    data-other-moved={movedOtherTables.has(table.id) || undefined}
                     role={selectable || movable ? "button" : undefined}
                     tabIndex={selectable || movable ? 0 : undefined}
                     aria-pressed={movable ? selected : undefined}
@@ -554,9 +707,12 @@ export function AssemblyEditor({
               )}
             </svg>
             <div className="assembly-plan-legend">
-              <span><i className="assembly-key-base" /> Base</span>
-              {!reference && <span><i className="assembly-key-added" /> Tavolo aggiunto</span>}
+              {splitRows.length ? splitRows.map((group, index) => (
+                <span key={group.id}><i className="assembly-key-base" data-seat-group={index + 1} /> Tavolata {index + 1}</span>
+              )) : <span><i className="assembly-key-base" /> Base</span>}
+              {!reference && !splitRows.length && <span><i className="assembly-key-added" /> Tavolo aggiunto</span>}
               {!!freeTableIds?.some((id) => !ids.includes(id)) && <span><i className="assembly-key-available" /> Tavolo disponibile</span>}
+              {!!movedOtherTables.size && <span><i className="assembly-key-other-moved" /> Tavolo spostato di un’altra prenotazione</span>}
               <span><i className="assembly-key-seat" /> Seduta</span>
               {removedSeats.length > 0 && (
                 <>
@@ -568,14 +724,33 @@ export function AssemblyEditor({
               {!!circulation?.serviceRoutes.length && <span><i className="assembly-key-service" /> Servizio</span>}
             </div>
           </div>
-          {reference && (
+          {reference && !splitRows.length && (
             <aside className="assembly-editor-controls">
               <strong>Assegnazione attuale</strong>
               <p>{baseIds.length ? baseIds.join(" + ") : "Questa prenotazione non ha ancora un tavolo assegnato."}</p>
+              <OtherAssignments impacts={visibleImpacts} />
             </aside>
           )}
-          <aside className="assembly-editor-controls" hidden={reference}>
-            <div className="assembly-inventory">
+          {!!splitRows.length && (
+            <aside className="assembly-editor-controls">
+              <section className="assembly-separated-rows" aria-label="Tavolate della prenotazione">
+                <h3>Tavolate della prenotazione</h3>
+                <ul>
+                  {splitRows.map((group, index) => {
+                    const capacity = group.tableIds.reduce((total, id) => total + (seats[id]?.length ?? 0), 0);
+                    return <li key={group.id} data-seat-group={index + 1}>
+                      <strong>Tavolata {index + 1} · {capacity} posti</strong>
+                      <span>{group.tableIds.join(" + ")}</span>
+                    </li>;
+                  })}
+                </ul>
+              </section>
+              {setupDetails}
+              <OtherAssignments impacts={visibleImpacts} />
+            </aside>
+          )}
+          {!reference && !splitRows.length && <aside className="assembly-editor-controls">
+            {!lockedBase && <div className="assembly-inventory">
               <label>
                 Tipologia tavolo
                 <select value={pickedType} onChange={(e) => { setType(e.target.value); setInventoryId(""); }}>
@@ -595,16 +770,10 @@ export function AssemblyEditor({
               <button type="button" className="button secondary" onClick={add} disabled={!picked}>
                 <Plus size={16} /> {layout.seed ? "Aggiungi tavolo" : "Usa come base"}
               </button>
-            </div>
+            </div>}
             {baseIds.length > 0 && <p className="assembly-base-label">Base · {baseIds.join(" + ")}</p>}
-            {setupOperations.length > 0 && (
-              <details className="assembly-setup-details">
-                <summary>Allestimento proposto</summary>
-                <ul>
-                  {setupOperations.map((operation) => <li key={operation}>{operation}</li>)}
-                </ul>
-              </details>
-            )}
+            {setupDetails}
+            {!!suggestion && <OtherAssignments impacts={visibleImpacts} />}
             {layout.seed && (
               <button
                 type="button"
@@ -670,7 +839,7 @@ export function AssemblyEditor({
                 <p className="assembly-hint">Trascina il tavolo sulla piantina o scegli un bordo e regola lo scostamento.</p>
               </div>
             )}
-          </aside>
+          </aside>}
         </div>
         <div className="assembly-editor-summary" aria-live={dragPlacement ? "off" : "polite"}>
           <div className="assembly-summary-values">

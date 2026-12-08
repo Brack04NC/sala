@@ -8,18 +8,18 @@ const openPage = useBrowser();
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const archive = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), restaurantConfig.storageKey);
 
-function openTestRoom(t, { guests = [], mobile = false } = {}) {
+function openTestRoom(t, { guests = [], mobile = false, onlyLockedTable = false } = {}) {
   const date = legacyDemoDate();
   const state = {
     schema: 1, revision: 0, demoOccupancyVersion: 1, layoutDate: date, layoutTime: 1170,
     tables: [
       { id: "Q1", x: 200, y: 200 }, { id: "Q2", x: 600, y: 180 },
       { id: "R1", x: 280, y: 620 }, { id: "R2", x: 740, y: 560 },
-    ].map((table) => ({
+    ].filter((table) => !onlyLockedTable || table.id === "Q1").map((table) => ({
       ...table, h: 80, w: table.id.startsWith("R") ? 160 : 80,
       seats: table.id.startsWith("R") ? 6 : 4,
       seatProfile: table.id.startsWith("R") ? "rectangle6" : "square4",
-      rotation: 0, locked: false, zone: "any",
+      rotation: 0, locked: onlyLockedTable, zone: "any",
     })),
     assemblies: [],
     bookings: guests.map((count, i) => ({
@@ -81,12 +81,27 @@ test("a mobile booking can compare alternatives, retain an edit and commit the c
   await button(editor, "Aggiungi tavolo").tap();
   await button(editor, "Sotto").tap();
   const edited = await previewTables(editor);
-  assert.ok(edited.filter(t => t.member).length > secondTables.filter(t => t.member).length);
+  const editedMembers = edited.filter(t => t.member);
+  assert.ok(editedMembers.length > secondTables.filter(t => t.member).length);
+  const editedCard = await second.innerText();
+  const editedSummary = await editor.locator(".assembly-summary-values").innerText();
+  const mapSeats = editor.locator(".assembly-table.base .assembly-chair, .assembly-table.movable .assembly-chair");
+  const editedSeats = await mapSeats.count();
+  const minimum = editedSummary.match(/(\d+) cm passaggio minimo/);
+  assert.match(editedSummary, new RegExp(`${editedSeats} / 4 posti utilizzabili`));
+  assert.ok(minimum, editedSummary);
+  assert.match(editedCard, /Proposta 2 · Linea/);
+  assert.match(editedCard, /Bozza modificata/);
+  for (const { id } of editedMembers) assert.match(editedCard, new RegExp(`\\b${id}\\b`));
+  assert.match(editedCard, new RegExp(`${editedSeats} posti per 4 ospiti`));
+  assert.match(editedCard, new RegExp(`Passaggio minimo ${minimum[1]} cm`));
   assert.ok(await confirm.isEnabled());
   await first.tap();
   assert.deepEqual(await previewTables(editor), firstTables);
+  assert.equal(await second.innerText(), editedCard);
   await second.tap();
   assert.deepEqual(await previewTables(editor), edited);
+  assert.equal(await editor.locator(".assembly-summary-values").innerText(), editedSummary);
   assert.equal(await map.getAttribute("viewBox"), viewBox);
   assert.deepEqual(await archive(page), initial);
   await confirm.tap();
@@ -113,6 +128,30 @@ test("a mobile booking can compare alternatives, retain an edit and commit the c
   assert.deepEqual(restored.history, saved.history);
 });
 
+test("an available position-locked table can be confirmed without moving it", async (t) => {
+  const page = await openTestRoom(t, { onlyLockedTable: true });
+  const initial = await archive(page);
+  await button(page, "Nuova prenotazione").click();
+  const form = page.getByRole("dialog", { name: "Prenotazione", exact: true });
+  await form.getByLabel("Nome e cognome").fill("Tavolo in posizione bloccata");
+  await form.getByLabel("Numero di persone").fill("4");
+  await button(form, "Trova disposizioni").click();
+
+  const editor = page.getByRole("dialog", { name: "Componi i tavoli" });
+  const option = editor.getByRole("radio", { name: /Proposta 1/i });
+  await option.waitFor();
+  assert.match(await option.textContent(), /Q1/);
+  assert.deepEqual((await previewTables(editor)).filter(table => table.member), [
+    { id: "Q1", x: initial.tables[0].x, y: initial.tables[0].y, member: true },
+  ]);
+  await button(editor, "Conferma composizione").click();
+  await editor.waitFor({ state: "hidden" });
+  const saved = await archive(page);
+  assert.equal(saved.bookings[0].status, "confirmed");
+  assert.deepEqual(saved.bookings[0].tables, ["Q1"]);
+  assert.deepEqual(saved.tables, initial.tables);
+});
+
 test("close a shift comparison after viewing another plan without changing the archive", async (t) => {
   const page = await openTestRoom(t, { guests: [4, 6] });
   const initial = await archive(page);
@@ -127,7 +166,7 @@ test("close a shift comparison after viewing another plan without changing the a
   assert.deepEqual(await archive(page), initial);
 });
 
-test("the 45-person demo retains its 49-seat reference and keeps overlapping bookings in place", async (t) => {
+test("the 45-person demo compares the L and two rows without changing other assignments", async (t) => {
   const page = await openPage(t);
   await button(page, "Mostra sala alle 18:00").click();
   const initial = await archive(page);
@@ -141,15 +180,29 @@ test("the 45-person demo retains its 49-seat reference and keeps overlapping boo
   const currentTables = await previewTables(editor);
   const seats = editor.locator(".assembly-table.base .assembly-chair, .assembly-table.movable .assembly-chair");
   assert.equal(await seats.count(), 49);
-  const occupiedIds = initial.bookings.filter(b => ["demo-2", "demo-3", "demo-4"].includes(b.id)).flatMap(b => b.tables);
-  const reserved = currentTables.filter(t => occupiedIds.includes(t.id));
+  const reservedIds = initial.bookings.filter(b => ["demo-2", "demo-3", "demo-4"].includes(b.id)).flatMap(b => b.tables);
+  const reserved = currentTables.filter(t => reservedIds.includes(t.id));
   assert.equal(reserved.length, 10);
-  for (const option of await editor.getByRole("radio", { name: /Proposta \d/i }).all()) {
-    await option.click();
-    assert.ok(await seats.count() >= 45);
-    const candidate = await previewTables(editor);
-    assert.deepEqual(candidate.filter(t => occupiedIds.includes(t.id)), reserved);
-  }
+
+  const l = editor.getByRole("radio", { name: /Proposta \d+ · L$/i });
+  await l.click();
+  assert.equal(await seats.count(), 45);
+  assert.deepEqual((await previewTables(editor)).filter(t => reservedIds.includes(t.id)), reserved);
+
+  const rows = editor.getByRole("radio", { name: /Due tavolate parallele/i });
+  assert.match(await rows.innerText(), /21 \+ 24 posti/);
+  assert.match(await rows.innerText(), /Passaggio minimo 50 cm/);
+  await rows.click();
+  assert.equal(await seats.count(), 45);
+  const candidate = await previewTables(editor);
+  const relocated = initial.bookings.find(b => b.id === "demo-2").tables;
+  const stationary = reservedIds.filter(id => !relocated.includes(id));
+  assert.deepEqual(candidate.filter(t => stationary.includes(t.id)), reserved.filter(t => stationary.includes(t.id)));
+  const moved = relocated.map(id => candidate.find(t => t.id === id));
+  assert.ok(moved.every(t => t.y >= 520 && t.x === moved[0].x));
+  assert.equal(moved[1].y - moved[0].y, 66);
+  assert.equal(moved[2].y - moved[1].y, 66);
+
   await button(editor, "Chiudi composizione").click();
   assert.deepEqual(await archive(page), initial);
 });

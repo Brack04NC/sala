@@ -57,7 +57,12 @@ function booking(b: any) {
     typeof b.time !== "string"
   )
     throw Error("Prenotazione non valida.");
-  stamp(b.date, b.time);
+  if (b.splitSeating !== undefined && (
+    b.splitSeating !== true || b.tables.length < 4 ||
+    b.status === "pending" || b.status === "cancelled"
+  ))
+    throw Error("Assegnazione su due file non valida.");
+  const startsAt = stamp(b.date, b.time);
   for (const key of ["seatedAt", "endedAt"])
     if (b[key] !== undefined && !finite(b[key]))
       throw Error("Istante del servizio non valido.");
@@ -67,6 +72,15 @@ function booking(b: any) {
     b.endedAt < b.seatedAt
   )
     throw Error("La conclusione precede l’accomodamento.");
+  if (
+    b.previousReleaseAt !== undefined &&
+    (!finite(b.previousReleaseAt) ||
+      b.status !== "completed" ||
+      b.endedAt === undefined ||
+      b.previousReleaseAt < (b.seatedAt ?? startsAt) + b.reset * 60000 ||
+      b.previousReleaseAt >= b.endedAt + b.reset * 60000)
+  )
+    throw Error("Istante di rilascio precedente non valido.");
   if (b.resizeFrom !== undefined && !strings(b.resizeFrom))
     throw Error("Riferimenti di composizione non validi.");
 }

@@ -89,21 +89,29 @@ export function ArchiveBoot({
   children,
 }: {
   repository: ArchiveRepository;
-  children: (state: AppState) => React.ReactNode;
+  children: (
+    state: AppState,
+    replace: (state: AppState) => void,
+    epoch: number,
+  ) => React.ReactNode;
 }) {
   const [result, setResult] = useState<{
+    epoch: number;
     state?: AppState;
     error?: ArchiveError;
   }>(() => {
+    const epoch = repository.epoch;
     try {
-      return { state: repository.load() };
+      return { state: repository.load(), epoch };
     } catch (error) {
-      return { error: error as ArchiveError };
+      return { error: error as ArchiveError, epoch };
     }
   });
   const [reset, setReset] = useState(false),
     [message, setMessage] = useState("");
-  if (result.state) return <>{children(result.state)}</>;
+  const replace = (state: AppState) =>
+    setResult({ state, epoch: repository.epoch });
+  if (result.state) return <>{children(result.state, replace, result.epoch)}</>;
   const error = result.error!;
   return (
     <main className="session-screen">
@@ -124,10 +132,7 @@ export function ArchiveBoot({
             <Download size={16} /> Esporta originale
           </button>
         )}
-        <BackupPanel
-          repository={repository}
-          onRestore={(state) => setResult({ state })}
-        />
+        <BackupPanel repository={repository} onRestore={replace} />
         <button className="button secondary" onClick={() => setReset(true)}>
           Ripristina dati demo…
         </button>
@@ -152,7 +157,7 @@ export function ArchiveBoot({
                   className="button primary"
                   onClick={() => {
                     try {
-                      setResult({ state: repository.reset() });
+                      replace(repository.reset());
                     } catch (e) {
                       setMessage((e as Error).message);
                       setReset(false);
@@ -249,14 +254,23 @@ export function BackupPanel({
         <button
           className="button secondary small"
           onClick={() => {
+            setError("");
             try {
               const raw = repository.recoveryRaw();
               if (raw === null)
                 throw Error("Nessuna copia di recupero disponibile.");
-              downloadText(
-                "Sala-backup-copia-precedente.json",
-                repository.recoveryBackup(),
-              );
+              let backup: string;
+              try {
+                backup = repository.recoveryBackup();
+              } catch {
+                downloadText(
+                  "Sala-copia-precedente-originale.txt",
+                  raw,
+                  "text/plain;charset=utf-8",
+                );
+                return;
+              }
+              downloadText("Sala-backup-copia-precedente.json", backup);
             } catch (e) {
               setError((e as Error).message);
             }

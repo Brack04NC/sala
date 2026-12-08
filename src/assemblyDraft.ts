@@ -1,12 +1,15 @@
 import { assessCirculation, type CirculationAssessment } from "./circulation";
 import {
   applyProposal,
+  assignmentCapacity,
   bookingMinute,
   bookingServiceDate,
   resourceFree,
+  splitAssignmentRows,
   stamp,
   tableState,
   validateBookings,
+  validateProposalProtection,
 } from "./engine";
 import { chooseAssemblySeating, configureSeating, validLayout } from "./geometry";
 import { selectServiceDate } from "./layouts";
@@ -32,6 +35,7 @@ export interface AssemblyDraft {
   tables: Table[];
   assemblies: Assembly[];
   group?: Assembly;
+  groups?: Assembly[];
   capacity: number;
   error: string | null;
   circulation?: CirculationAssessment;
@@ -75,7 +79,7 @@ function assemblyContext(
   );
 }
 
-function availableIds(context: AppState, booking?: Booking): string[] {
+function availableIds(context: AppState, booking?: Booking, allowLocked = false): string[] {
   const others = context.bookings.filter((b) => b.id !== booking?.id);
   const hall = { ...context, bookings: others };
   const date = context.layoutDate!;
@@ -83,7 +87,7 @@ function availableIds(context: AppState, booking?: Booking): string[] {
   return hall.tables
     .filter(
       (t) =>
-        !t.locked &&
+        (allowLocked || !t.locked) &&
         tableState(t.id, hall, date, time) === "free" &&
         (!booking ||
           resourceFree([t.id], booking, others, hall.assemblies, hall)),
@@ -114,17 +118,24 @@ function atPlacement(table: Table, p: AssemblyPlacement): Table {
   };
 }
 
-function assignGroup(state: AppState, group: Pick<Assembly, "tableIds">, booking?: Booking) {
+function assignTables(
+  state: AppState,
+  tableIds: string[],
+  booking?: Booking,
+  splitSeating?: true,
+) {
   if (!booking) return state.bookings;
   const b: Booking = {
     ...booking,
     name: booking.name.trim(),
-    tables: [...group.tableIds],
+    tables: [...tableIds],
     status: booking.status === "arrived" ? "arrived" : "confirmed",
     assignmentPaused: undefined,
     resizeFrom: undefined,
     issue: undefined,
   };
+  if (splitSeating) b.splitSeating = true;
+  else delete b.splitSeating;
   return state.bookings.some((other) => other.id === b.id)
     ? state.bookings.map((other) => other.id === b.id ? b : other)
     : [...state.bookings, b];
@@ -167,15 +178,37 @@ export function previewAssembly(
 
   const sourceTables = seed?.tables ?? context.tables;
   const sourceGroups = seed?.assemblies ?? context.assemblies;
+  const reflow = seed?.reflowBookingId !== undefined;
+  if (seed && reflow) {
+    if (seed.reflowBookingId !== booking?.id)
+      return { ...draft, error: "La proposta si riferisce a un’altra prenotazione." };
+    const error = validateProposalProtection(context, seed, draft.date, draft.time);
+    if (error) return { ...draft, error };
+  }
+  const split = seed?.bookings.find((b) => b.id === booking?.id && b.splitSeating);
+  const rows = split && splitAssignmentRows(sourceGroups, split.tables);
+  if (split && (
+    !rows || !seed?.assigned.includes(split.id) || !split.tables.includes(tableId) ||
+    placements.length > 0 || seating !== undefined
+  ))
+    return { ...draft, error: "Seleziona la proposta con entrambe le file complete." };
   const base = sourceGroups.find((g) => g.tableIds.includes(tableId));
-  const members = [...(base?.tableIds ?? [tableId]), ...placements.map((p) => p.id)];
+  const members = split?.tables ?? [...(base?.tableIds ?? [tableId]), ...placements.map((p) => p.id)];
   const free = new Set(availableIds(context, booking));
+  const locked = members.some((id) => context.tables.find((table) => table.id === id)?.locked);
+  // A verified assignment may use a locked table, but cannot edit its composition.
+  const fixedAssignment = locked && seed && booking &&
+    seed.assigned.includes(booking.id) && !placements.length && seating === undefined;
+  const available = fixedAssignment ? new Set(availableIds(context, booking, true)) : free;
   if (seed && (
     seed.tables.length !== context.tables.length ||
     context.tables.some((table) => {
       const next = seed.tables.find((candidate) => candidate.id === table.id);
       return !next ||
-        (!free.has(table.id) && (
+        ((table.locked || (!reflow && split && !free.has(table.id))) &&
+          JSON.stringify(sourceGroups.find((g) => g.tableIds.includes(table.id))) !==
+          JSON.stringify(context.assemblies.find((g) => g.tableIds.includes(table.id)))) ||
+        (!reflow && !free.has(table.id) && (
           table.x !== next.x ||
           table.y !== next.y ||
           table.w !== next.w ||
@@ -187,7 +220,7 @@ export function previewAssembly(
     return { ...draft, error: "La proposta sposterebbe un tavolo impegnato o bloccato." };
   if (
     new Set(members).size !== members.length ||
-    members.some((id) => !free.has(id)) ||
+    members.some((id) => !available.has(id)) ||
     placements.some(
       (p) =>
         ![p.x, p.y, p.rotation ?? 0].every(Number.isFinite) ||
@@ -213,6 +246,24 @@ export function previewAssembly(
           serviceAisle ?? 0,
         )
       : undefined;
+  if (split && rows && booking) {
+    const assigned = assignTables(context, members, booking, true);
+    const next = { ...context, tables, assemblies: sourceGroups, bookings: assigned };
+    const capacity = assignmentCapacity(next, members, true);
+    const layoutError = validLayout(tables, sourceGroups, clearance, room);
+    const circulation = !layoutError ? assess(sourceGroups) : undefined;
+    return {
+      ...draft,
+      tables,
+      assemblies: sourceGroups,
+      groups: rows,
+      capacity,
+      circulation,
+      error: layoutError || circulation?.error ||
+        (capacity < booking.guests && "Le due file non offrono abbastanza posti utilizzabili con la corsia richiesta.") ||
+        validateBookings(next, -Infinity),
+    };
+  }
   if (members.length === 1) {
     const table = tables.find((t) => t.id === tableId);
     const capacity = table
@@ -226,7 +277,7 @@ export function previewAssembly(
             ...context,
             tables,
             assemblies: sourceGroups,
-            bookings: assignGroup(context, { tableIds: [tableId] }, booking),
+            bookings: assignTables(context, [tableId], booking),
           },
           -Infinity,
         )
@@ -255,13 +306,13 @@ export function previewAssembly(
   const manualSeats = seating === undefined
     ? undefined
     : configureSeating(tables, groups, room, clearance);
-  const configured = manualSeats
+  const configured = fixedAssignment && base ? base : manualSeats
     ? { ...group, capacity: members.reduce((sum, id) => sum + (manualSeats[id]?.length ?? 0), 0) }
     : chooseAssemblySeating(tables, groups, group.id, booking?.guests ?? 1, room, clearance);
   groups = groups.map((g) => g === group ? configured : g);
   const layoutError = validLayout(tables, groups, clearance, room);
   const circulation = !layoutError ? assess(groups) : undefined;
-  const assigned = assignGroup(context, configured, booking);
+  const assigned = assignTables(context, configured.tableIds, booking);
   const error =
     layoutError ||
     (configured.capacity < (booking?.guests ?? 1) &&
@@ -302,8 +353,9 @@ export function commitAssembly(
     throw Error("La fascia è cambiata. Ricalcola la composizione prima di confermare.");
   if (checked.error) throw Error(checked.error);
   const context = assemblyContext(state, date, time, booking);
-  const group = checked.group ?? { tableIds: [checked.tableId] };
-  const available = {
+  const ids = checked.groups?.flatMap((group) => group.tableIds) ??
+    checked.group?.tableIds ?? [checked.tableId];
+  const available = checked.seed?.reflowBookingId ? context : {
     ...context,
     bookings: context.bookings.filter((b) => b.id !== booking?.id),
   };
@@ -313,10 +365,11 @@ export function commitAssembly(
     viewTime: checked.time,
     tables: checked.tables,
     assemblies: checked.assemblies,
-    bookings: assignGroup(context, group, booking),
+    bookings: assignTables(context, ids, booking, checked.groups ? true : undefined),
     operations: [],
     moved: [],
     assigned: booking ? [booking.id] : [],
     unresolved: [],
+    ...(checked.seed?.reflowBookingId ? { reflowBookingId: checked.seed.reflowBookingId } : {}),
   });
 }

@@ -9,6 +9,7 @@ import { calendarEvents } from "../src/calendar";
 import { createLegacyDemo as createDemo } from "./fixtures/legacy-demo";
 import {
   applyProposal,
+  assignmentCapacity,
   bookingDelay,
   bookingTableIds,
   moveTable,
@@ -134,6 +135,33 @@ test("The floor plan and calendar respect actual times across midnight", () => {
   const [event] = calendarEvents(state.bookings, date, 1380, 1500);
   assert.equal(event.diningEnd, endedAt);
   assert.equal(event.end, stamp("2026-11-28", "00:25"));
+});
+
+test("First seating after midnight refuses a planned assembly already dismantled in that slot", () => {
+  const initial = createDemo(date);
+  initial.tables = initial.tables.filter((table) => table.seats === 2).slice(0, 3);
+  initial.bookings = [booking({ guests: 4, time: "22:30", duration: 45, status: "pending", tables: [] })];
+  const planned = selectServiceDate(initializeLayouts(initial, date), date, 1350);
+  const arranged = applyProposal(planned, optimize(planned, date, 1350));
+  const late = selectServiceDate(restoreDefaultPositions(arranged, date, 1410), date, 1455);
+  const [reservation] = late.bookings;
+  const actual = stamp("2026-11-28", "00:15");
+  const before = structuredClone(late);
+  assert.equal(assignmentCapacity(arranged, reservation.tables), 4);
+  assert.equal(assignmentCapacity(late, reservation.tables), 0);
+  assert.throws(
+    () => changeBookingStatusAndFocus(late, reservation.id, "seated", date, 1455, actual),
+    /ora effettiva di accomodamento/,
+  );
+  assert.throws(
+    () => saveBookingAndFocus(late, { ...reservation, status: "seated" }, date, 1455, actual),
+    /ora effettiva di accomodamento/,
+  );
+  assert.deepEqual(late, before);
+  const restored = parseBackup(backupText(late)).payload;
+  assert.equal(restored.bookings[0].status, "confirmed");
+  assert.equal(restored.bookings[0].seatedAt, undefined);
+  assert.equal(tableState(reservation.tables[0], late, date, 1455), "free");
 });
 
 test("New effective records preserve their explicit times and validate their order", () => {

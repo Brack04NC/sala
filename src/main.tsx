@@ -62,6 +62,7 @@ import {
   interval,
   localDate,
   minutes,
+  movableTableIds,
   moveTable,
   roomAvailability,
   saveBooking,
@@ -72,6 +73,7 @@ import {
   tableState,
   transformTableUnit,
   validateBookings,
+  validateOperationalCirculation,
   validateSavedLayouts,
 } from "./engine";
 import { bounds, configureSeating, envelope, intersects, validLayout } from "./geometry";
@@ -97,7 +99,7 @@ import { ServiceTeam } from "./ServiceTeam";
 import { HistoryPage } from "./History";
 import { TableAgenda } from "./TableAgenda";
 import { AssemblyEditor } from "./AssemblyEditor";
-import { ProposalChoices } from "./ProposalChoices";
+import { partialProposalMessage, ProposalChoices } from "./ProposalChoices";
 import { commitAssembly, type AssemblyDraft } from "./assemblyDraft";
 import { StatisticsPage } from "./Statistics";
 import { RestaurantProfile } from "./RestaurantProfile";
@@ -219,9 +221,13 @@ function initialState(
 function App({
   initial,
   repository,
+  replaceArchive,
+  archiveEpoch,
 }: {
   initial: AppState;
   repository: ArchiveRepository;
+  replaceArchive: (state: AppState) => void;
+  archiveEpoch: number;
 }) {
   const [state, setState] = useState<AppState>(() =>
     initialState(initial, repository),
@@ -248,11 +254,24 @@ function App({
       kind: "success" | "warning" | "error";
       undo?: () => void;
     } | null>(null),
-    [saved, setSaved] = useState(false),
+    [saved, setSaved] = useState<boolean | null>(archiveEpoch > 0 ? true : null),
     [resetOpen, setResetOpen] = useState(false);
+  const bookingComposeTrigger = useRef<HTMLButtonElement>(null);
+  const optimizeButton = useRef<HTMLButtonElement>(null);
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
+  const tableDetails = useRef<HTMLButtonElement>(null);
+  const hasComparison = comparison !== null;
   const proposal = comparison?.selected == null
     ? null
     : comparison.search.proposals[comparison.selected];
+  const searchStatus = comparison && (
+    partialProposalMessage(comparison.search) ??
+    (comparison.search.proposals.length === 0
+      ? "Nessuna disposizione verificata."
+      : comparison.search.proposals.length === 1
+        ? "1 proposta verificata."
+        : `${comparison.search.proposals.length} proposte verificate.`)
+  );
   const [snapToGrid, setSnapToGrid] = useState(false);
   const timeStart = Math.min(
       restaurantConfig.service.start,
@@ -274,8 +293,9 @@ function App({
     window.scrollTo({ top: 0 });
   }, [view]);
   useEffect(() => {
-    setSaved(repository.save(stateRef.current));
-  }, [repository]);
+    if (archiveEpoch === 0)
+      setSaved(repository.save(stateRef.current, archiveEpoch));
+  }, [repository, archiveEpoch]);
   useEffect(() => {
     repository.saveView(date, time);
   }, [repository, date, time]);
@@ -285,6 +305,10 @@ function App({
     const timer = setTimeout(() => setToast(null), 9000);
     return () => clearTimeout(timer);
   }, [toast]);
+  useEffect(() => {
+    if (hasComparison && document.activeElement === document.body)
+      comparisonHeading.current?.focus();
+  }, [hasComparison]);
   const notify = (
     message: string,
     undo?: () => void,
@@ -296,26 +320,18 @@ function App({
   const update = (
     next: AppState,
     effectiveAt?: number,
-    { requirePersistence = false } = {},
   ) => {
     const recorded = recordTransition(
       stateRef.current,
       next,
       effectiveAt ?? stamp(next.layoutDate ?? date, next.layoutTime ?? time),
     );
-    const persisted = repository.save(recorded);
-    if (!persisted && requirePersistence)
+    if (!repository.save(recorded, archiveEpoch))
       throw Error(`Salvataggio non riuscito. ${repository.error}`);
-    setSaved(persisted);
+    setSaved(true);
     stateRef.current = recorded;
     lastMutation.current = recorded;
     setState(recorded);
-    if (!persisted)
-      notify(
-        `Modifiche non salvate: ${repository.error}. Esporta subito un backup.`,
-        undefined,
-        "error",
-      );
     setApproved(null);
     setComparison(null);
     return recorded;
@@ -368,6 +384,7 @@ function App({
       ...booking,
       status: previous?.status ?? booking.status,
       tables: previous?.tables ?? [],
+      splitSeating: previous?.splitSeating,
     };
     const source = {
       ...context,
@@ -380,17 +397,18 @@ function App({
     void bookingPlanner.run(source, serviceDate, serviceTime, booking.id).then(
       (search) => {
         if (!search) return;
-        const message = search.fallback.diagnostics?.[booking.id] ??
-          "Nessuna disposizione trovata. Puoi scegliere i tavoli sulla piantina.";
+        const partial = partialProposalMessage(search);
         setAssemblyEdit(search.proposals.length
           ? {
               ...searchedEdit,
               proposals: search.proposals,
-              message: search.exhausted && search.proposals.length < 3
-                ? "Ricerca parziale. Sono mostrate le disposizioni già verificate."
-                : undefined,
+              message: partial,
             }
-          : { ...searchedEdit, message });
+          : {
+              ...searchedEdit,
+              message: search.fallback.diagnostics?.[booking.id] ?? partial ??
+                "Nessuna disposizione verificata. Puoi scegliere i tavoli sulla piantina.",
+            });
       },
       (error: Error) => setAssemblyEdit({ ...searchedEdit, message: error.message }),
     );
@@ -406,7 +424,7 @@ function App({
         "La sala è cambiata. Riapri la composizione per usare la disposizione aggiornata.",
       );
     const next = commitAssembly(current, draft, date, time, booking);
-    update(next, stamp(date, time), { requirePersistence: true });
+    update(next, stamp(date, time));
     setAssemblyEdit(null);
     setForm(null);
     setView("room");
@@ -415,7 +433,7 @@ function App({
     const assigned = next.bookings.find((b) => b.id === booking.id);
     setSelected(assigned?.tables[0] ?? null);
     setInspectorTab("table");
-    notify(`Tavolata confermata · ${assigned?.tables.join(" + ") ?? booking.name}`);
+    notify(`${assigned?.splitSeating ? "Tavolate confermate" : "Tavolata confermata"} · ${assigned?.tables.join(" + ") ?? booking.name}`);
   };
   const [planRequest, setPlanRequest] = useState<{
     source: AppState;
@@ -523,7 +541,7 @@ function App({
       previous = source.bookings.find((x) => x.id === b.id),
       existed = !!previous;
     const focused = saveBookingAndFocus(source, b, date, time, eventAt),
-      next = update(focused.state, eventAt, { requirePersistence: true }),
+      next = update(focused.state, eventAt),
       serviceDate = focused.date,
       nextTime = focused.time;
     setForm(null);
@@ -558,7 +576,7 @@ function App({
     if (!b) return;
     const serviceAt = b.endedAt ?? b.seatedAt ?? stamp(b.date, b.time);
     const next = deleteReservation(before, id, date, time);
-    const afterDeletion = update(next, serviceAt, { requirePersistence: true });
+    const afterDeletion = update(next, serviceAt);
     setForm(null);
     const undo = () => {
       try {
@@ -571,7 +589,6 @@ function App({
             current.layoutTime ?? time,
           ),
           serviceAt,
-          { requirePersistence: true },
         );
         notify(
           "Prenotazione ripristinata con lo stato e l’assegnazione originali",
@@ -603,7 +620,7 @@ function App({
       time,
       eventAt,
     );
-    const next = update(focused.state, eventAt, { requirePersistence: true });
+    const next = update(focused.state, eventAt);
     setDate(focused.date);
     setTime(focused.time);
     if (focused.date !== date || focused.time !== time) setSelected(null);
@@ -702,10 +719,15 @@ function App({
     setComparison(null);
     calculate();
   };
+  const closeComparison = () => {
+    setComparison(null);
+    setApproved(null);
+    window.requestAnimationFrame(() => optimizeButton.current?.focus());
+  };
   const confirmProposal = () =>
     attempt(() => {
       if (!approved) return;
-      update(applyProposal(stateRef.current, approved, date, time), undefined, { requirePersistence: true });
+      update(applyProposal(stateRef.current, approved, date, time));
       notify("Allestimento confermato · prenotazioni assegnate");
     });
   return (
@@ -758,6 +780,7 @@ function App({
             <button
               key={id}
               aria-label={label}
+              aria-current={view === id ? "page" : undefined}
               className={`nav-item ${view === id ? "active" : ""}`}
               onClick={() => navigate(id)}
             >
@@ -807,9 +830,9 @@ function App({
             <span>{VIEW_META[view].label}</span>
           </div>
           <div className="topbar-right">
-            <span className={`save-indicator ${saved ? "" : "error"}`}>
+            <span className={`save-indicator ${saved === false ? "error" : ""}`}>
               <i />
-              {saved ? "Salvato nel browser" : "Salvataggio non disponibile"}
+              {saved === null ? "Salvataggio in corso" : saved ? "Salvato nel browser" : "Salvataggio non disponibile"}
             </span>
             <button
               className="icon-button"
@@ -822,7 +845,7 @@ function App({
           </div>
         </header>
         <div className="page-content">
-          {!saved && (
+          {saved === false && (
             <div className="form-error persistence-error" role="alert">
               Le modifiche non risultano salvate. {repository.error}{" "}
               <button
@@ -838,7 +861,7 @@ function App({
               </button>
               <button
                 className="button secondary small"
-                onClick={() => setSaved(repository.save(stateRef.current))}
+                onClick={() => setSaved(repository.save(stateRef.current, archiveEpoch))}
               >
                 Riprova salvataggio
               </button>
@@ -1031,6 +1054,7 @@ function App({
                     <ProposalChoices
                       proposals={comparison.search.proposals}
                       selected={comparison.selected}
+                      headingRef={comparisonHeading}
                       edited={comparison.search.proposals.flatMap((item, index) => item.manualMoved?.length ? [index] : [])}
                       onSelect={(index) => {
                         setComparison({ ...comparison, selected: index });
@@ -1074,6 +1098,19 @@ function App({
                       <span className="proposal-map-key service-route"><i /> Percorsi personale</span>
                     )}
                     <span className="scale-label">1 casella = 25 cm</span>
+                    {selectedTable && (
+                      <button
+                        type="button"
+                        className="text-button map-details-shortcut"
+                        aria-controls="table-details"
+                        onClick={() => {
+                          setInspectorTab("table");
+                          tableDetails.current?.focus();
+                        }}
+                      >
+                        Vai ai dettagli di {selectedTable.id}
+                      </button>
+                    )}
                   </div>
                   <div className="time-section">
                     <div className="time-title">
@@ -1170,16 +1207,19 @@ function App({
                     </div>
                   </div>
                 </section>
-                <aside className="reservation-panel">
+                <aside id="table-details" className="reservation-panel">
                   <div className="panel-tabs">
                     <button
                       className={inspectorTab === "bookings" ? "active" : ""}
+                      aria-pressed={inspectorTab === "bookings"}
                       onClick={() => setInspectorTab("bookings")}
                     >
                       Prenotazioni <span>{dayBookings.length}</span>
                     </button>
                     <button
+                      ref={tableDetails}
                       className={inspectorTab === "table" ? "active" : ""}
+                      aria-pressed={inspectorTab === "table"}
                       onClick={() => setInspectorTab("table")}
                     >
                       Dettagli tavolo
@@ -1319,16 +1359,15 @@ function App({
                   )}
                 </aside>
               </div>
+              <p className="sr-only" role="status">{searchStatus}</p>
               {comparison || approved ? (
                 <ProposalPanel
                   proposal={preview ?? (comparison?.search.proposals.length ? null : comparison?.search.fallback) ?? null}
                   approved={!!approved}
                   canConfirm={!!preview?.assigned.length}
-                  exhausted={!!comparison?.search.exhausted && comparison.search.proposals.length < 3}
-                  onClose={() => {
-                    setComparison(null);
-                    setApproved(null);
-                  }}
+                  headingRef={comparison?.search.proposals.length ? undefined : comparisonHeading}
+                  searchMessage={comparison ? partialProposalMessage(comparison.search) : undefined}
+                  onClose={closeComparison}
                   onApprove={() => {
                     if (!proposal || proposal.revision !== state.revision) {
                       notify("La sala è cambiata: ricalcola la proposta.");
@@ -1342,7 +1381,7 @@ function App({
                       );
                     } else
                       attempt(() => {
-                        update(applyProposal(stateRef.current, proposal, date, time), undefined, { requirePersistence: true });
+                        update(applyProposal(stateRef.current, proposal, date, time));
                         notify("Assegnazioni applicate");
                       });
                   }}
@@ -1367,6 +1406,7 @@ function App({
                   </div>
                   <button
                     className="button primary"
+                    ref={optimizeButton}
                     disabled={planner.busy}
                     onClick={openOptimize}
                   >
@@ -1443,7 +1483,17 @@ function App({
                   );
                   const next = saveBooking(
                     context,
-                    { ...structuredClone(b), tables: [], status: "pending" },
+                    {
+                      ...b,
+                      tables: [],
+                      status: "pending",
+                      splitSeating: undefined,
+                      seatedAt: undefined,
+                      endedAt: undefined,
+                      assignmentPaused: undefined,
+                      issue: undefined,
+                      resizeFrom: undefined,
+                    },
                     stamp(date, time),
                   );
                   update(selectServiceDate(next, date, time));
@@ -1460,7 +1510,7 @@ function App({
             <BackupPanel
               repository={repository}
               state={state}
-              onRestore={() => window.location.reload()}
+              onRestore={replaceArchive}
             />
           )}
           {view === "settings" && (
@@ -1480,6 +1530,8 @@ function App({
                   onClick={() =>
                     attempt(() => {
                       const next = restoreDefaultPositions(state, date, time);
+                      const issue = validateOperationalCirculation(next);
+                      if (issue) throw Error(issue);
                       update(next);
                       notify(
                         next.layoutNotice ??
@@ -1513,7 +1565,7 @@ function App({
               time={time}
               onSave={(next) => {
                 assertPanelSave("inventario tavoli");
-                const saved = update(next, undefined, { requirePersistence: true });
+                const saved = update(next);
                 setSelected(null);
                 notify("Inventario tavoli salvato · sala aggiornata");
                 return saved;
@@ -1564,9 +1616,17 @@ function App({
                   settings: { ...s, name: restaurantConfig.name },
                   revision: state.revision + 1,
                 });
+                if (
+                  s.clearance !== state.settings.clearance ||
+                  s.guestPassage !== state.settings.guestPassage ||
+                  s.serviceAisle !== state.settings.serviceAisle
+                ) {
+                  const issue = validateOperationalCirculation(next);
+                  if (issue) throw Error(issue);
+                }
                 const issue = validateSavedLayouts(next);
                 if (issue) throw Error(issue);
-                update(next, undefined, { requirePersistence: true });
+                update(next);
                 notify("Impostazioni salvate");
               }}
               onReset={() => setResetOpen(true)}
@@ -1581,6 +1641,7 @@ function App({
           state={state}
           viewTime={stamp(date, time)}
           composing={bookingPlanner.busy}
+          composeTriggerRef={bookingComposeTrigger}
           onInputChange={bookingPlanner.cancel}
           onClose={closeBooking}
           onCompose={composeBooking}
@@ -1605,6 +1666,7 @@ function App({
           searched={assemblyEdit.searched}
           stale={assemblyEdit.revision !== state.revision}
           message={assemblyEdit.message}
+          returnFocusRef={bookingComposeTrigger}
           onClose={() => setAssemblyEdit(null)}
           onConfirm={confirmAssembly}
         />
@@ -1716,23 +1778,9 @@ function App({
                 className="button primary"
                 onClick={() =>
                   attempt(() => {
-                    const reset = selectServiceDate(
-                      initializeLayouts(repository.reset()),
-                      localDate(),
-                      restaurantConfig.service.defaultView,
-                    );
-                    stateRef.current = reset;
-                    lastMutation.current = reset;
-                    setState(reset);
-                    setDate(localDate());
-                    setTime(1170);
-                    setSelected(null);
-                    setComparison(null);
-                    setApproved(null);
-                    setResetOpen(false);
-                    setSearch("");
-                    setStatusFilter("all");
-                    notify("Dati demo ripristinati");
+                    const reset = repository.reset();
+                    repository.saveView(localDate(), restaurantConfig.service.defaultView);
+                    replaceArchive(reset);
                   })
                 }
               >
@@ -1988,13 +2036,13 @@ function FloorPlan({
       e.stopPropagation();
       onSelect(id);
       if (!editable) return;
-      const t = displayTables.find((t) => t.id === id)!;
       try {
-        moveTable(movementState, id, t.x, t.y, false, date, time, 1);
+        movableTableIds(movementState, id, date, time);
       } catch (error) {
         notify((error as Error).message);
         return;
       }
+      const t = displayTables.find((t) => t.id === id)!;
       e.preventDefault();
       gesture.current = {
         id,
@@ -2206,6 +2254,7 @@ function FloorPlan({
           );
           const currentBooking = currentBookings.find((booking) => booking.status === "seated") ??
             currentBookings[0];
+          const sharedBooking = currentBooking?.splitSeating;
           const labelX = b.x + b.w / 2;
           const aboveSeats = Math.min(
             b.y - 44,
@@ -2222,7 +2271,7 @@ function FloorPlan({
               onPointerDown={(e) => begin(e, g.tableIds[0])}
               role="button"
               tabIndex={0}
-              aria-label={`Composizione ${g.label}, ${g.capacity} posti${currentBooking ? `, ${currentBooking.guests} prenotati` : ""}`}
+              aria-label={`Composizione ${g.label}, ${g.capacity} posti${currentBooking ? `, ${currentBooking.guests} prenotati${sharedBooking ? " sulle due tavolate" : ""}` : ""}`}
               onKeyDown={(e) => nudge(e, g.tableIds[0])}
             >
               {members.map((t) => (
@@ -2246,7 +2295,7 @@ function FloorPlan({
                 textAnchor="middle"
                 className="group-label"
               >
-                {currentBooking ? `${currentBooking.guests}/${g.capacity} COPERTI` : `${g.capacity} POSTI`}
+                {currentBooking && !sharedBooking ? `${currentBooking.guests}/${g.capacity} COPERTI` : `${g.capacity} POSTI`}
               </text>
             </g>
           );
@@ -2281,6 +2330,7 @@ function FloorPlan({
               onKeyDown={(e) => nudge(e, t.id)}
               tabIndex={0}
               role="button"
+              aria-pressed={sel}
               aria-label={`${t.id}, ${usableSeats} posti, ${STATE_LABEL[status]}${t.locked ? ", bloccato" : ""}${notes.length ? ", note presenti" : ""}`}
             >
               {showEnvelope && (
@@ -2599,7 +2649,8 @@ function ProposalPanel({
   proposal: p,
   approved,
   canConfirm,
-  exhausted,
+  headingRef,
+  searchMessage,
   onClose,
   onApprove,
   onConfirm,
@@ -2607,7 +2658,8 @@ function ProposalPanel({
   proposal: Proposal | null;
   approved: boolean;
   canConfirm: boolean;
-  exhausted: boolean;
+  headingRef?: React.Ref<HTMLHeadingElement>;
+  searchMessage?: string;
   onClose: () => void;
   onApprove: () => void;
   onConfirm: () => void;
@@ -2619,7 +2671,7 @@ function ProposalPanel({
           <Sparkles size={22} />
         </span>
         <div>
-          <h3>
+          <h3 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
             {approved
               ? "Proposta approvata. Prepariamo la sala."
               : !p
@@ -2644,8 +2696,8 @@ function ProposalPanel({
           <X size={19} />
         </button>
       </div>
-      {exhausted && !approved && (
-        <p className="proposal-message">La ricerca ha raggiunto il limite di tempo o tentativi.</p>
+      {searchMessage && !approved && (
+        <p className="proposal-message">{searchMessage}</p>
       )}
       {!!p?.operations.length && (
         <div className="proposal-operations">
@@ -2659,10 +2711,10 @@ function ProposalPanel({
       )}
       {!!p?.unresolved.length && (
         <div className="proposal-warning">
-          Per {p.unresolved.length} richieste non è stata trovata una
-          combinazione disponibile. Modifica l’orario o verifica le risorse; la
-          ricerca verifica ingombri, passaggi, sedute e tavoli occupati o
-          bloccati. La prenotazione resta salvata.
+          {p.unresolved.length === 1
+            ? "Una richiesta resta in attesa di assegnazione."
+            : `${p.unresolved.length} richieste restano in attesa di assegnazione.`}
+          {" "}Controlla i motivi per valutare l’orario e i tavoli disponibili.
           {p.unresolved.map((id) => (
             <p key={id}>
               <strong>{p.bookings.find((b) => b.id === id)?.name}</strong>:{" "}
@@ -2708,7 +2760,15 @@ createRoot(document.getElementById("root")!).render(
   <SessionGate>
     {(repository) => (
       <ArchiveBoot repository={repository}>
-        {(initial) => <App initial={initial} repository={repository} />}
+        {(initial, replaceArchive, archiveEpoch) => (
+          <App
+            key={archiveEpoch}
+            initial={initial}
+            repository={repository}
+            replaceArchive={replaceArchive}
+            archiveEpoch={archiveEpoch}
+          />
+        )}
       </ArchiveBoot>
     )}
   </SessionGate>,

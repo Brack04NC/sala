@@ -13,7 +13,7 @@ import type { AppState, Booking, Status, Zone } from "./types";
 import { STATUS, ZONES } from "./types";
 import { bookingDetailsLocked } from "./bookingActions";
 import { bookingContext } from "./bookingWorkflow";
-import { bookingServiceDate, options, resourceFree, stamp } from "./engine";
+import { bookingAssemblies, bookingServiceDate, options, resourceFree, stamp } from "./engine";
 import { civilParts } from "./time";
 import { Modal, confirmDiscard, useUnsavedChanges } from "./Modal";
 export function BookingForm({
@@ -27,6 +27,7 @@ export function BookingForm({
   onCompose,
   onInputChange,
   composing,
+  composeTriggerRef,
 }: {
   booking: Booking;
   isNew: boolean;
@@ -38,6 +39,7 @@ export function BookingForm({
   onCompose: (booking: Booking, automatic: boolean) => void;
   onInputChange?: () => void;
   composing: boolean;
+  composeTriggerRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const [b, setB] = useState({ ...booking }),
     [error, setError] = useState("");
@@ -97,11 +99,15 @@ export function BookingForm({
     ? options(resources.tables, resources.assemblies)
     : [];
   const selectedTables = b.tables.join(",");
-  const tableChoice = selection.some(
+  const splitChoice = b.splitSeating ? selectedTables : "";
+  const splitGroups = splitChoice ? bookingAssemblies(resources ?? state, b).filter(
+    (group) => group.tableIds.every((id) => b.tables.includes(id)),
+  ) : [];
+  const tableChoice = splitChoice || (selection.some(
     (o) => o.tableIds.join(",") === selectedTables,
   )
     ? selectedTables
-    : "";
+    : "");
   const canCompose =
     ["pending", "confirmed", "arrived"].includes(booking.status) &&
     ["pending", "confirmed", "arrived"].includes(b.status);
@@ -130,10 +136,12 @@ export function BookingForm({
     }
     try {
       if (context.error) throw Error(context.error);
+      const tables = !locked && !tableChoice ? [] : b.tables;
       const input = {
         ...b,
         name: b.name.trim(),
-        tables: !locked && !tableChoice ? [] : b.tables,
+        tables,
+        splitSeating: tables.length ? b.splitSeating : undefined,
       };
       if (action !== "save") {
         onCompose(input, action === "automatic");
@@ -146,6 +154,10 @@ export function BookingForm({
     } catch (e) {
       setError((e as Error).message);
     }
+  };
+  const compose = (trigger: HTMLButtonElement, mode: "manual" | "automatic") => {
+    if (composeTriggerRef) composeTriggerRef.current = trigger;
+    submit(mode);
   };
   return (
     <Modal onClose={close} label="Prenotazione">
@@ -363,13 +375,16 @@ export function BookingForm({
               disabled={locked || !resources}
               value={tableChoice}
               onChange={(e) => {
-                field(
-                  "tables",
-                  e.target.value ? e.target.value.split(",") : [],
-                );
+                const next = e.target.value;
+                if (splitChoice && next === splitChoice) return;
+                onInputChange?.();
+                setB((current) => ({ ...current, tables: next ? next.split(",") : [], splitSeating: undefined }));
               }}
             >
               <option value="">Automatica · migliore disponibilità</option>
+              {splitChoice && <option value={splitChoice}>
+                Tavolate separate{splitGroups.length ? ` · ${splitGroups.map(({ capacity }) => capacity).join(" + ")} posti` : ""}
+              </option>}
               {selection.map((o) => (
                 <option value={o.tableIds.join(",")} key={o.id}>
                   {o.label} · {o.capacity} posti
@@ -388,7 +403,9 @@ export function BookingForm({
               ))}
             </select>
             <small>
-              {resources
+              {splitChoice ? (splitGroups.length
+                ? splitGroups.map(({ tableIds }) => tableIds.join(" + ")).join(" / ")
+                : b.tables.join(" + ")) : resources
                 ? "Se il tavolo scelto non è disponibile, cerchiamo un’alternativa."
                 : "Inserisci una data e un orario validi per vedere i tavoli."}
             </small>
@@ -422,16 +439,16 @@ export function BookingForm({
                     className="button secondary small"
                     type="button"
                     disabled={composing}
-                    onClick={() => submit("manual")}
+                    onClick={(event) => compose(event.currentTarget, "manual")}
                   >
                     <Plus size={15} />
-                    {booking.tables.length ? "Cambia tavolata" : "Aggiungi tavolo"}
+                    {booking.splitSeating ? "Cambia disposizione" : booking.tables.length ? "Cambia tavolata" : "Aggiungi tavolo"}
                   </button>
                   <button
                     className="button secondary small"
                     type="button"
                     disabled={composing}
-                    onClick={() => submit("automatic")}
+                    onClick={(event) => compose(event.currentTarget, "automatic")}
                   >
                     <Sparkles size={15} />
                     {composing ? "Ricerca in corso…" : "Trova disposizioni"}

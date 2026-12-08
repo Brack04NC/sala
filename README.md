@@ -1,4 +1,4 @@
-# Sala · Osteria del Borgo · v15
+# Sala · Osteria del Borgo
 
 Sala gestisce piantina, tavoli, prenotazioni e storico del servizio. L'archivio è locale al browser. La build in `dist/` si può servire da un hosting statico HTTPS o in locale.
 
@@ -10,7 +10,7 @@ Sala gestisce piantina, tavoli, prenotazioni e storico del servizio. L'archivio 
 - In **Impostazioni → Backup e recupero**, esporta periodicamente il backup JSON completo. Per importarlo, scegli un file dello stesso ristorante, controlla il riepilogo e conferma la sostituzione. Da qui puoi esportare anche la copia precedente, se presente.
 - L'orario civile segue il fuso configurato per il ristorante. Per Osteria del Borgo è `Europe/Rome`. La prima apertura mostra le 19:30. Le aperture successive riprendono l'ultima vista valida.
 
-Le verifiche, i risultati del collaudo e i limiti residui sono in [VERIFICHE-v15.md](VERIFICHE-v15.md). I paragrafi sulle versioni precedenti documentano l'evoluzione della demo.
+Il [collaudo della v15](VERIFICHE-v15.md) documenta i risultati e i limiti rilevati per quella versione. I paragrafi sulle versioni precedenti documentano l'evoluzione della demo.
 
 
 ## Aggiornamento v14 — disposizioni diverse nello stesso servizio
@@ -75,15 +75,16 @@ Il contenuto di `dist/` è pubblicabile su un hosting statico. Le risorse sono i
 
 1. Al primo avvio la sala misura 7 × 10 m. Contiene nove rettangolari da 132 × 66 cm, dieci quadrati da 66 × 66 cm e sei prenotazioni di esempio. Le due porte si affacciano sul lato destro, con un passaggio libero davanti all’armadio. Il centro della colonna dista 4 m dalla parete sinistra. La prenotazione da 45 usa i soli rettangolari, tutti collegati in una L. I quadrati formano tre tavolate separate da 8, 7 e 9 posti e mostrano tre prenotazioni contemporanee.
 2. Aggiungere una prenotazione: viene assegnato un tavolo disponibile per l'intero intervallo, incluso il riassetto. Modificare persone o orario per cercare una nuova assegnazione.
-3. La richiesta da 36 persone di Davide Conti è inizialmente in attesa. Con **Ottimizza sala** si può riutilizzare la tavolata a L nel turno successivo. **Ottimizza sala** per la fascia e **Trova disposizioni** per la singola prenotazione mostrano fino a tre proposte sulla stessa piantina. Selezionare **Disposizione attuale** per confrontare l’allestimento in uso. Nel modulo della prenotazione, **Aggiungi tavolo** permette di accostare un tavolo disponibile e verificare sedute e passaggi. I ritocchi restano nella variante su cui sono stati fatti. La ricerca valuta anche tavolate a U e a E. Un rettangolare concatenato con tre sedie per lato lungo può avere una settima seduta quando ha una testata libera con spazio sufficiente.
-4. Selezionare un tavolo per vedere dimensioni, posizione e prenotazioni, ruotarlo o bloccarlo. **Modalità libera** permette di trascinare tavoli singoli e composizioni intere, prendendo un qualsiasi tavolo componente o il bordo del gruppo. L’aggancio da 25 cm è facoltativo; disattivandolo si può posizionare al centimetro. Anche le composizioni nell’anteprima possono essere spostate prima della conferma. Le posizioni in collisione vengono evidenziate e rifiutate al rilascio; viene conservata la posizione precedente. I tasti freccia spostano l’elemento selezionato (Maiusc: passo 10 cm in modalità libera).
+3. La richiesta da 36 persone di Davide Conti è inizialmente in attesa. Con **Ottimizza sala** si può riutilizzare la tavolata a L nel turno successivo. **Trova disposizioni** per Giulia Bianchi confronta la L da 49 posti con le proposte verificate, incluse due tavolate separate da 21 e 24 posti nella parte alta della sala. Nella variante a due tavolate, T10–T12 ruotano e passano sotto la colonna mantenendo le loro prenotazioni. I passaggi misurano almeno 50 cm. La zona libera Manovra limita i posti nella prima fila. Dopo il riassetto, anche queste due tavolate si possono riutilizzare per Davide. La ricerca verifica anche famiglie come U ed E e indica quando termina senza una proposta verificata per una forma richiesta.
+4. Selezionare **Disposizione attuale** per confrontare l’allestimento in uso. Nel modulo della prenotazione, **Aggiungi tavolo** permette di accostare un tavolo disponibile e verificare sedute e passaggi. I ritocchi restano nella variante su cui sono stati fatti. I due gruppi separati si possono confrontare e confermare come un’unica prenotazione. Un rettangolare concatenato con tre sedie per lato lungo può avere una settima seduta quando ha una testata libera con spazio sufficiente.
+5. Selezionare un tavolo per vedere dimensioni, posizione e prenotazioni, ruotarlo o bloccarlo. **Modalità libera** permette di trascinare tavoli singoli e composizioni intere, prendendo un qualsiasi tavolo componente o il bordo del gruppo. L’aggancio da 25 cm è facoltativo; disattivandolo si può posizionare al centimetro. Anche le composizioni nell’anteprima possono essere spostate prima della conferma. Le posizioni in collisione vengono evidenziate e rifiutate al rilascio; viene conservata la posizione precedente. I tasti freccia spostano l’elemento selezionato (Maiusc: passo 10 cm in modalità libera).
    Tavoli e composizioni si possono spostare prima dell’orario della prenotazione: selezionare l’orario nella barra sotto la piantina. Il blocco per occupazione considera la data e l’orario visualizzati, anche se il servizio risulta già iniziato in una vista successiva. Prenotazioni, capienze e composizioni sono conservate.
-5. **Concludi** termina l'occupazione effettiva; il tavolo torna disponibile dopo il riassetto. L'occupazione effettiva resta attiva oltre la partenza prevista finché non viene conclusa.
+6. **Concludi** termina l'occupazione effettiva; il tavolo torna disponibile dopo il riassetto. L'occupazione effettiva resta attiva oltre la partenza prevista finché non viene conclusa.
 
 Quando diminuiscono gli ospiti di una prenotazione già assegnata a una composizione, il salvataggio apre una proposta aggiornata: separa i tavoli non più necessari, ne ricalcola le posizioni e cerca un’assegnazione adeguata. Approva e conferma il nuovo allestimento per renderlo operativo. Una prenotazione da 15 modificata a 4 persone viene riassegnata a un tavolo da 4 quando disponibile. Le composizioni necessarie ad altre prenotazioni e i tavoli occupati vengono conservati; i tavoli bloccati mantengono la posizione. Per correggere una vecchia prenotazione già ridotta ma ancora associata a una composizione eccessiva, riaprirla e salvare nuovamente.
 
-6. Eliminare una prenotazione e usare **Annulla eliminazione** entro la durata della notifica per recuperarla.
-7. In **Impostazioni → Disegna la tua sala**, personalizzare la planimetria e salvarla. **Ripristina dati demo** carica la piantina dimostrativa e salva una copia di recupero dell’archivio locale precedente.
+7. Eliminare una prenotazione e usare **Annulla eliminazione** entro la durata della notifica per recuperarla.
+8. In **Impostazioni → Disegna la tua sala**, personalizzare la planimetria e salvarla. **Ripristina dati demo** carica la piantina dimostrativa e salva una copia di recupero dell’archivio locale precedente.
 
 ## Aggiornamento v10: disponibilità e prenotazioni simultanee
 
@@ -148,9 +149,24 @@ La planimetria salvata viene usata immediatamente nella sala operativa e resta n
 - `tests/replanning.test.ts`: cambio di orario, contesto delle proposte, date dopo mezzanotte e riutilizzo indipendente dei tavoli liberati.
 - `tests/availability.test.ts`: gruppi simultanei, contatori, correzione dei vecchi esempi, occupazioni effettive e rotazione/riposizionamento di altre composizioni vuote.
 
+## Rilascio su Sites
+
+Il workflow CI usa la versione Node in `.node-version`, il lockfile npm e Chromium installato dalla versione di Playwright nel lockfile. Esegue i test di dominio in `Europe/Rome` e `America/Los_Angeles`, la build e la suite browser. Per i push su `main`, conserva `dist/` con `release-assets.jsonl` nell’artefatto `sala-<SHA>` per 30 giorni.
+
+Pubblica sul progetto dichiarato in `.openai/hosting.json` dalla build verificata dello stesso commit. Se prepari la build da una copia pulita, confronta `git rev-parse HEAD` con lo SHA approvato ed esegui `npm ci` e `npm run build`. Genera il manifest prima della pubblicazione e usalo per controllare i file serviti via HTTPS.
+
+```sh
+node scripts/verify-release.mjs manifest > /tmp/sala-release-assets.jsonl
+node scripts/verify-release.mjs check https://sala-osteria-borgo-b7k9.brack04nc.chatgpt.site/ /tmp/sala-release-assets.jsonl
+```
+
+Se usi l’artefatto CI, passa `release-assets.jsonl` al comando `check`. Il controllo verifica codice HTTP, tipo dei principali file statici, dimensioni e SHA-256. Registra insieme allo SHA gli ID della versione e del deploy Sites. Conserva l’artefatto e il manifest dell’ultimo rilascio approvato. In caso di ripristino, ripubblica quella versione e ripeti il controllo con il relativo manifest.
+
+Prima dell’aggiornamento esporta anche il backup JSON dell’archivio. La v16 può rifiutare un archivio aggiornato che contiene una prenotazione su due tavolate o una correzione di fine effettiva che ritarda il turno successivo. Se ripubblicare la v16 richiede il ripristino dei dati, usa la copia precedente all’aggiornamento e conserva separatamente quella più recente.
+
 ## Verifica
 
-Il [rapporto del 6 dicembre 2026](docs/verifiche/2026-12-06/VERIFICA-SALA.md) raccoglie le prove sulla build, i problemi riprodotti e il confronto con la versione pubblicata.
+Il [rapporto del 6 dicembre 2026](https://github.com/Brack04NC/sala/blob/8cf329632b4b97fa37e19314b8e7447a11750c37/docs/verifiche/2026-12-06/VERIFICA-SALA.md) è archiviato nel commit della v16 pubblicata, `8cf329632b4b97fa37e19314b8e7447a11750c37`. Le riproduzioni datate restano riferite alla revisione `bbfda910` esaminata nel rapporto. La CI verifica il codice corrente con le suite di regressione del repository.
 
 ```sh
 npm test

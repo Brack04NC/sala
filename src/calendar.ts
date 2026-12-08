@@ -99,14 +99,17 @@ export function eventPosition(
 ) {
   const start = civilMinute(date, e.start),
     end = civilMinute(date, e.end),
-    duration = endMinute - startMinute;
+    duration = endMinute - startMinute,
+    visibleDuration = end - start,
+    resetAt = civilMinute(date, Math.min(e.end, Math.max(e.start, e.diningEnd)));
   return {
     left: ((start - startMinute) / duration) * 100,
-    width: Math.max(0.2, ((end - start) / duration) * 100),
+    width: Math.max(0.2, (visibleDuration / duration) * 100),
     reset:
-      (Math.max(0, e.end - Math.max(e.start, e.diningEnd)) /
-        (e.end - e.start)) *
-      100,
+      visibleDuration > 0
+        ? (Math.max(0, Math.min(visibleDuration, end - resetAt)) /
+            visibleDuration) * 100
+        : 0,
   };
 }
 export const timeLabel = (m: number) => clock(m) + (m >= 1440 ? " +1" : "");

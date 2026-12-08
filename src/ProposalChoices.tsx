@@ -1,8 +1,28 @@
-import { useId, useRef, type KeyboardEvent } from "react";
-import type { Proposal } from "./types";
+import { useId, useRef, type KeyboardEvent, type Ref } from "react";
+import type { Proposal, ProposalComparison, ProposalSearch } from "./types";
 import "./proposal-choices.css";
 
 const number = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
+
+export type ProposalDraftSummary = {
+  tableIds: string[];
+  comparison: ProposalComparison;
+};
+
+type ReferenceSummary = Pick<ProposalComparison, "shape" | "usableSeats" | "seatGroups">;
+
+export function partialProposalMessage({
+  proposals,
+  exhausted,
+  missingShapes,
+}: Pick<ProposalSearch, "proposals" | "exhausted" | "missingShapes">): string | undefined {
+  const count = proposals.length;
+  const search = exhausted && (count
+    ? `${count} ${count === 1 ? "proposta verificata" : "proposte verificate"} · ricerca parziale.`
+    : "Nessuna disposizione verificata prima del limite di ricerca.");
+  const families = !!missingShapes?.length && `Nessuna variante verificata per ${missingShapes.map((shape) => `«${shape}»`).join(", ")}.`;
+  return [search, families].filter(Boolean).join(" ") || undefined;
+}
 
 export function ProposalChoices({
   proposals,
@@ -11,6 +31,10 @@ export function ProposalChoices({
   referenceLabel = "Disposizione attuale",
   scope,
   edited,
+  draftSummaries,
+  referenceSummary,
+  otherChanges,
+  headingRef,
 }: {
   proposals: Proposal[];
   selected: number | null;
@@ -18,6 +42,10 @@ export function ProposalChoices({
   referenceLabel?: string;
   scope: "booking" | "service";
   edited?: number[];
+  draftSummaries?: ReadonlyArray<ProposalDraftSummary | undefined>;
+  referenceSummary?: ReferenceSummary;
+  otherChanges?: ReadonlyArray<{ changed: number; total: number }>;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const heading = useId();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
@@ -52,10 +80,15 @@ export function ProposalChoices({
 
   return (
     <div className="proposal-choices">
-      <h3 id={heading}>{proposals.length > 1 ? "Confronta le disposizioni" : "Confronta con la disposizione attuale"}</h3>
-      <div className="proposal-choices-grid" role="radiogroup" aria-labelledby={heading}>
+      <h3 id={heading} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+        {proposals.length > 1 ? "Confronta le disposizioni" : "Confronta con la disposizione attuale"}
+      </h3>
+      <div className="proposal-choices-grid" role="radiogroup" aria-labelledby={heading} data-expanded={proposals.length > 4 || undefined}>
         {[null, ...proposals].map((proposal, index) => {
-          const metrics = proposal?.comparison;
+          const draft = draftSummaries?.[index - 1];
+          const metrics = draft?.comparison ?? proposal?.comparison;
+          const seatGroups = proposal ? metrics?.seatGroups : referenceSummary?.seatGroups;
+          const changes = otherChanges?.[index - 1];
           const title = proposal
             ? `Proposta ${index}${metrics?.shape ? ` · ${metrics.shape}` : ""}`
             : referenceLabel;
@@ -67,21 +100,31 @@ export function ProposalChoices({
               role="radio"
               aria-checked={active === index}
               aria-label={title}
-              aria-describedby={proposal ? `${heading}-details-${index}` : undefined}
+              aria-describedby={proposal || referenceSummary ? `${heading}-details-${index}` : undefined}
               tabIndex={active === index ? 0 : -1}
               onClick={() => onSelect(index ? index - 1 : null)}
               onKeyDown={(event) => navigate(event, index)}
             >
               <span className="proposal-choice-title">{title}</span>
+              {!proposal && referenceSummary && (
+                <span className="proposal-choice-details" id={`${heading}-details-${index}`}>
+                  <span>{referenceSummary.shape} · {referenceSummary.usableSeats} posti</span>
+                  {!!seatGroups?.length && <span>{seatGroups.map(({ capacity }) => capacity).join(" + ")} posti</span>}
+                </span>
+              )}
               {proposal && (
                 <span className="proposal-choice-details" id={`${heading}-details-${index}`}>
-                  {edited?.includes(index - 1)
+                  {draft || edited?.includes(index - 1)
                     ? <strong>Bozza modificata</strong>
                     : metrics?.benefit && <strong>{metrics.benefit}</strong>}
                   {scope === "service" && (
                     <span>{proposal.assigned.length} {proposal.assigned.length === 1 ? "assegnata" : "assegnate"} · {proposal.unresolved.length} in attesa</span>
                   )}
-                  {proposal.bookings.filter((booking) => proposal.assigned.includes(booking.id))
+                  {scope === "booking" && !!seatGroups?.length ? (
+                    <span>{seatGroups.length} tavolate · {seatGroups.map(({ capacity }) => capacity).join(" + ")} posti</span>
+                  ) : draft ? (
+                    draft.tableIds.length > 0 && <span>{draft.tableIds.join(" + ")}</span>
+                  ) : proposal.bookings.filter((booking) => proposal.assigned.includes(booking.id))
                     .slice(0, scope === "booking" ? 1 : 2)
                     .map((booking) => (
                       <span key={booking.id}>
@@ -96,6 +139,9 @@ export function ProposalChoices({
                       {metrics.minimumPassage != null && <span>Passaggio minimo {number.format(metrics.minimumPassage)} cm</span>}
                       {metrics.footprintArea != null && <span>Ingombro {number.format(metrics.footprintArea)} m²</span>}
                     </>
+                  )}
+                  {!!changes?.total && (
+                    <span>{changes.changed ? `${changes.changed} di ${changes.total} altre prenotazioni interessate` : "Altre prenotazioni invariate"}</span>
                   )}
                 </span>
               )}

@@ -11,6 +11,7 @@ import {
   bookingMinute,
   bookingServiceDate,
   interval,
+  splitAssignmentRows,
   stamp,
 } from "./engine";
 import { seatingCapacity, validLayout } from "./geometry";
@@ -47,6 +48,7 @@ export function migrateServiceTimeline(
         assignmentCapacity(
           { ...state, assemblies: current.assemblies },
           b.tables,
+          b.splitSeating,
         ) < b.guests,
     );
     const byMinute = new Map<number, Booking[]>();
@@ -106,7 +108,12 @@ export function migrateServiceTimeline(
         return { ...t, ...p, w: rotate ? t.h : t.w, h: rotate ? t.w : t.h };
       });
       const assemblies = active.flatMap((other) => {
-        if (!snapshots.has(other.id)) return [];
+        const snapshot = snapshots.get(other.id);
+        if (!snapshot) return [];
+        if (other.splitSeating)
+          return (splitAssignmentRows(snapshot.assemblies ?? [], other.tables) ?? []).map(
+            ({ id, tableIds, capacity, label, seating }) => ({ id, tableIds, capacity, label, seating }),
+          );
         const ids = [...other.tables].sort((a, b) =>
             a.localeCompare(b, undefined, { numeric: true }),
           ),
@@ -132,7 +139,7 @@ export function migrateServiceTimeline(
         ) ||
         active.some(
           (other) =>
-            assignmentCapacity({ ...state, tables, assemblies }, other.tables) <
+            assignmentCapacity({ ...state, tables, assemblies }, other.tables, other.splitSeating) <
             other.guests,
         )
       )

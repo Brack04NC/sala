@@ -88,6 +88,7 @@ test("a quota failure after copying the active archive preserves the previous re
   assert.ok(previousRecovery);
   const currentRaw = storage.getItem(repository.key)!;
   assert.notEqual(previousRecovery, currentRaw);
+  const epoch = repository.epoch;
 
   // Copying the current archive fits, replacing it with the larger import does not.
   storage.quota = currentRaw.length * 2;
@@ -101,10 +102,31 @@ test("a quota failure after copying the active archive preserves the previous re
   });
   assert.equal(storage.getItem(repository.key), currentRaw);
   assert.equal(repository.recoveryRaw(), previousRecovery);
+  assert.equal(repository.epoch, epoch);
 
   storage.quota = Infinity;
   assert.equal(repository.restore(incoming).revision, 11);
   assert.equal(repository.recoveryRaw(), currentRaw);
+});
+
+test("an archive replacement prevents later saves from the previous editor", () => {
+  const { storage, repository } = archive();
+  const previous = { ...repository.load(), revision: 10 };
+  const previousEpoch = repository.epoch;
+  assert.ok(repository.save(previous, previousEpoch));
+
+  const restored = repository.restore(
+    backupText({ ...previous, revision: 2, bookings: [], history: [] }),
+  );
+  assert.notEqual(repository.epoch, previousEpoch);
+  const restoredRaw = storage.getItem(repository.key);
+  const stale = { ...previous, revision: 11 };
+  assert.equal(repository.save(stale, previousEpoch), false);
+  assert.equal(repository.save(stale), false);
+  assert.match(repository.error, /L’archivio è stato sostituito/);
+  assert.equal(storage.getItem(repository.key), restoredRaw);
+  assert.ok(repository.save({ ...restored, revision: 3 }, repository.epoch));
+  assert.deepEqual(repository.load().bookings, []);
 });
 
 test("a reset that exceeds quota leaves the invalid original intact and no new recovery slot", () => {
