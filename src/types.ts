@@ -90,6 +90,7 @@ export interface Booking {
   tables: string[];
   /** One party assigned across two complete, physically separate rows. */
   splitSeating?: true;
+  keepTogether?: boolean;
   zone: Zone;
   notes: string;
   seatedAt?: number;
@@ -213,6 +214,7 @@ export interface ProposalComparison {
   availableTables: number;
   availableTableIds?: string[];
   minimumPassage?: number;
+  reducedPassages?: boolean;
   guestBottleneck?: CirculationBottleneck;
   serviceBottleneck?: CirculationBottleneck;
   usableArea?: number;
@@ -224,6 +226,7 @@ export interface ProposalSearch {
   proposals: Proposal[];
   fallback: Proposal;
   exhausted: boolean;
+  canLoadMore?: boolean;
   missingShapes?: string[];
   shapeDiagnostics?: Record<string, string>;
 }

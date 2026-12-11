@@ -1532,6 +1532,25 @@ h1 {
   color: var(--muted);
 }
 
+.booking-search-status {
+  flex-basis: 100%;
+}
+
+.booking-search-status:empty {
+  position: absolute;
+}
+
+.booking-group-choice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+}
+
+.booking-group-choice input {
+  accent-color: var(--green);
+}
+
 .booking-lock-info {
   display: flex;
   align-items: flex-start;

@@ -15,10 +15,18 @@ type ReferenceSummary = Pick<ProposalComparison, "shape" | "usableSeats" | "seat
 
 function LayoutMetrics({ metrics }: { metrics: LayoutMetrics }) {
   const { guestBottleneck, serviceBottleneck, minimumPassage, footprintArea, usableArea } = metrics;
+  const passages = [
+    { name: "Passaggio ospiti", point: guestBottleneck },
+    { name: "Corsia di servizio", point: serviceBottleneck },
+  ];
   return (
     <>
-      {guestBottleneck && <span>Passaggio ospiti {number.format(guestBottleneck.width)} cm</span>}
-      {serviceBottleneck && <span>Corsia di servizio {number.format(serviceBottleneck.width)} cm</span>}
+      {passages.map(({ name, point }) => point && (
+        <span key={name} className={point.width < point.required ? "proposal-passage-warning" : undefined}>
+          {name} {number.format(point.width)} cm
+          {point.width < point.required && ` (min. ${number.format(point.required)} cm)`}
+        </span>
+      ))}
       {!guestBottleneck && !serviceBottleneck && minimumPassage != null && (
         <span>Passaggio minimo {number.format(minimumPassage)} cm</span>
       )}
@@ -28,22 +36,25 @@ function LayoutMetrics({ metrics }: { metrics: LayoutMetrics }) {
   );
 }
 
-export function partialProposalMessage({
-  proposals,
-  exhausted,
-  missingShapes,
-  shapeDiagnostics,
-}: Pick<ProposalSearch, "proposals" | "exhausted" | "missingShapes" | "shapeDiagnostics">): string | undefined {
+export function partialProposalMessage(
+  { proposals, exhausted, missingShapes, shapeDiagnostics }: ProposalSearch,
+  emptyDiagnostic?: string,
+): string | undefined {
   const count = proposals.length;
+  const reduced = proposals.filter((proposal) => proposal.comparison?.reducedPassages).length;
+  const verified = count - reduced;
+  const verifiedLabel = `${verified} ${verified === 1 ? "proposta verificata" : "proposte verificate"}`;
   const search = exhausted && (count
-    ? `${count} ${count === 1 ? "proposta verificata" : "proposte verificate"} · ricerca parziale.`
+    ? `${verifiedLabel} · ricerca parziale.`
     : "Nessuna disposizione verificata prima del limite di ricerca.");
+  const reducedLabel = reduced && `${reduced} ${reduced === 1 ? "variante" : "varianti"} con passaggi sotto i minimi.`;
   const families = !!missingShapes?.length && `Nessuna variante verificata per ${missingShapes.map((shape) => `«${shape}»`).join(", ")}.`;
   const notes = missingShapes?.flatMap((shape) => {
     const note = shapeDiagnostics?.[shape];
     return note ? [`«${shape}» · ${note}`] : [];
   }) ?? [];
-  return [search, families, ...notes].filter(Boolean).join(" ") || undefined;
+  const summary = !count && emptyDiagnostic ? emptyDiagnostic : search;
+  return [summary, reducedLabel, families, ...notes].filter(Boolean).join(" ") || undefined;
 }
 
 export function ProposalChoices({
@@ -140,6 +151,7 @@ export function ProposalChoices({
                   {draft || edited?.includes(index - 1)
                     ? <strong>Bozza modificata</strong>
                     : metrics?.benefit && <strong>{metrics.benefit}</strong>}
+                  {metrics?.reducedPassages && <strong className="proposal-passage-warning">Passaggi sotto i minimi</strong>}
                   {scope === "service" && (
                     <span>{proposal.assigned.length} {proposal.assigned.length === 1 ? "assegnata" : "assegnate"} · {proposal.unresolved.length} in attesa</span>
                   )}
@@ -158,7 +170,9 @@ export function ProposalChoices({
                   {metrics && (
                     <>
                       <span>{metrics.usableSeats} posti per {metrics.guests} ospiti</span>
-                      <span>{metrics.movedTables} da spostare · {metrics.availableTables} tavoli liberi</span>
+                      <span>
+                        {metrics.movedTables} da spostare · {metrics.availableTables} {metrics.availableTables === 1 ? "tavolo libero" : "tavoli liberi"}
+                      </span>
                       <LayoutMetrics metrics={metrics} />
                     </>
                   )}

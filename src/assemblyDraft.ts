@@ -186,6 +186,8 @@ export function previewAssembly(
     if (error) return { ...draft, error };
   }
   const split = seed?.bookings.find((b) => b.id === booking?.id && b.splitSeating);
+  if (split && booking?.keepTogether)
+    return { ...draft, error: "Per il gruppo unito scegli una sola tavolata." };
   const rows = split && splitAssignmentRows(sourceGroups, split.tables);
   if (split && (
     !rows || !seed?.assigned.includes(split.id) || !split.tables.includes(tableId) ||

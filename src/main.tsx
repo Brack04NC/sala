@@ -356,7 +356,9 @@ function App({
   const people = validBookings.reduce((sum, b) => sum + b.guests, 0);
   const planner = usePlanner(state.revision, date, time);
   const bookingPlanner = usePlanner(state.revision, date, time);
-  const [assemblyEdit, setAssemblyEdit] = useState<{
+  const [bookingSearchError, setBookingSearchError] = useState("");
+  const [loadMoreError, setLoadMoreError] = useState("");
+  type AssemblyEdit = {
     booking: Booking;
     context: AppState;
     revision: number;
@@ -365,21 +367,22 @@ function App({
     proposals?: Proposal[];
     message?: string;
     searched?: boolean;
-  } | null>(null);
-  const closeBooking = () => {
+    canLoadMore?: boolean;
+  };
+  const [assemblyEdit, setAssemblyEdit] = useState<AssemblyEdit | null>(null);
+  const cancelBookingSearch = () => {
     bookingPlanner.cancel();
+    setBookingSearchError("");
+    setLoadMoreError("");
+  };
+  const closeBooking = () => {
+    cancelBookingSearch();
     setForm(null);
   };
-  const composeBooking = (booking: Booking, automatic: boolean) => {
-    const sourceState = stateRef.current;
-    const context = bookingContext(sourceState, booking);
-    const serviceDate = bookingServiceDate(booking);
-    const serviceTime = bookingMinute(booking);
-    const edit = { booking, context, revision: sourceState.revision, date: serviceDate, time: serviceTime };
-    if (!automatic) {
-      setAssemblyEdit(edit);
-      return;
-    }
+  const searchBookingLayouts = (edit: AssemblyEdit, searchMore = false) => {
+    const { booking, context, date: serviceDate, time: serviceTime } = edit;
+    setBookingSearchError("");
+    setLoadMoreError("");
     const previous = context.bookings.find((item) => item.id === booking.id);
     const candidate: Booking = {
       ...booking,
@@ -394,25 +397,52 @@ function App({
         candidate,
       ],
     };
-    const searchedEdit = { ...edit, searched: true };
-    void bookingPlanner.run(source, serviceDate, serviceTime, booking.id).then(
+    void bookingPlanner.run(source, serviceDate, serviceTime, booking.id, searchMore).then(
       (search) => {
         if (!search) return;
-        const partial = partialProposalMessage(search);
-        setAssemblyEdit(search.proposals.length
-          ? {
-              ...searchedEdit,
-              proposals: search.proposals,
-              message: partial,
-            }
-          : {
-              ...searchedEdit,
-              message: search.fallback.diagnostics?.[booking.id] ?? partial ??
-                "Nessuna disposizione verificata. Puoi scegliere i tavoli sulla piantina.",
-            });
+        setAssemblyEdit((open) => {
+          if (searchMore && open !== edit) return open;
+          const previous = searchMore ? edit.proposals ?? [] : [];
+          const proposalKey = (proposal: Proposal) => JSON.stringify([
+            proposal.bookings.find(({ id }) => id === booking.id)?.tables,
+            proposal.tables.map(({ id, x, y, w, h, rotation }) => [id, x, y, w, h, rotation]),
+            proposal.assemblies.map(({ tableIds, seating }) => [tableIds, seating]),
+          ]);
+          const known = new Set(previous.map(proposalKey));
+          const added = search.proposals.filter((proposal) => !known.has(proposalKey(proposal)));
+          const proposals = [...previous, ...added];
+          const missingShapes = search.missingShapes?.filter((shape) =>
+            !proposals.some((proposal) => proposal.comparison?.shape === shape));
+          const explanation = partialProposalMessage({ ...search, proposals, missingShapes },
+            search.fallback.diagnostics?.[booking.id]);
+          const message = searchMore && !added.length && previous.length
+            ? ["La ricerca ampliata non ha trovato altre disposizioni.", explanation].filter(Boolean).join(" ")
+            : explanation;
+          return {
+            ...edit,
+            searched: true,
+            canLoadMore: !searchMore && search.canLoadMore,
+            proposals,
+            message: message ?? (proposals.length ? undefined :
+              "Nessuna disposizione verificata. Puoi scegliere i tavoli sulla piantina."),
+          };
+        });
       },
-      (error: Error) => setAssemblyEdit({ ...searchedEdit, message: error.message }),
+      (error: Error) => (searchMore ? setLoadMoreError : setBookingSearchError)(error.message),
     );
+  };
+  const composeBooking = (booking: Booking, automatic: boolean) => {
+    setBookingSearchError("");
+    const sourceState = stateRef.current;
+    const edit = {
+      booking,
+      context: bookingContext(sourceState, booking),
+      revision: sourceState.revision,
+      date: bookingServiceDate(booking),
+      time: bookingMinute(booking),
+    };
+    if (automatic) searchBookingLayouts(edit);
+    else setAssemblyEdit(edit);
   };
   const confirmAssembly = (draft: AssemblyDraft) => {
     if (!assemblyEdit) return;
@@ -426,6 +456,7 @@ function App({
       );
     const next = commitAssembly(current, draft, date, time, booking);
     update(next, stamp(date, time));
+    cancelBookingSearch();
     setAssemblyEdit(null);
     setForm(null);
     setView("room");
@@ -1651,16 +1682,18 @@ function App({
           state={state}
           viewTime={stamp(date, time)}
           composing={bookingPlanner.busy}
+          composeError={bookingSearchError}
           composeTriggerRef={bookingComposeTrigger}
-          onInputChange={bookingPlanner.cancel}
+          onCancelCompose={cancelBookingSearch}
+          onInputChange={cancelBookingSearch}
           onClose={closeBooking}
           onCompose={composeBooking}
           onSave={(booking, at) => {
-            bookingPlanner.cancel();
+            cancelBookingSearch();
             onSave(booking, at);
           }}
           onDelete={() => {
-            bookingPlanner.cancel();
+            cancelBookingSearch();
             deleteBooking(form.id);
           }}
         />
@@ -1676,8 +1709,16 @@ function App({
           searched={assemblyEdit.searched}
           stale={assemblyEdit.revision !== state.revision}
           message={assemblyEdit.message}
+          onLoadMore={assemblyEdit.canLoadMore && assemblyEdit.revision === state.revision
+            ? () => searchBookingLayouts(assemblyEdit, true)
+            : undefined}
+          loadingMore={bookingPlanner.busy}
+          loadMoreError={loadMoreError}
           returnFocusRef={bookingComposeTrigger}
-          onClose={() => setAssemblyEdit(null)}
+          onClose={() => {
+            cancelBookingSearch();
+            setAssemblyEdit(null);
+          }}
           onConfirm={confirmAssembly}
         />
       )}

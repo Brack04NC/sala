@@ -27,6 +27,7 @@ export function usePlanner(revision: number, date: string, time: number) {
       targetDate: string,
       targetTime: number,
       targetBookingId?: string,
+      searchMore?: boolean,
     ): Promise<ProposalSearch | null> => {
       cancel();
       session.assert();
@@ -76,6 +77,7 @@ export function usePlanner(revision: number, date: string, time: number) {
             date: targetDate,
             time: targetTime,
             targetBookingId,
+            searchMore,
           });
         } catch {
           fail();

@@ -52,11 +52,13 @@
 }
 
 .assembly-editor > .proposal-choices,
+.assembly-search-info,
+.assembly-passage-warning,
 .assembly-search-fallback {
   margin: 12px 22px 14px;
 }
 
-.assembly-editor-message + .assembly-search-fallback {
+.assembly-search-info + .assembly-search-fallback {
   margin-top: 0;
 }
 
@@ -76,12 +78,45 @@
 }
 
 .assembly-editor-message {
-  margin: 12px 22px;
+  margin: 0;
   padding: 10px 12px;
   border: 1px solid #dfe6d9;
   border-radius: 8px;
   background: #f7f8f4;
   color: var(--assembly-muted);
+}
+
+.assembly-load-more {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 8px;
+}
+
+.assembly-load-more button {
+  min-height: 44px;
+}
+
+.assembly-editor .assembly-load-more .assembly-hint {
+  margin: 0;
+}
+
+.assembly-passage-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e6b7a9;
+  border-radius: 8px;
+  background: #fff2ed;
+  color: #962e20;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.assembly-passage-warning svg {
+  flex: none;
 }
 
 .assembly-editor-body {

@@ -265,6 +265,16 @@ export function saveBookingInput(
 ): AppState {
   const old = state.bookings.find((b) => b.id === input.id);
   if (
+    old && ["seated", "completed", "cancelled"].includes(old.status) &&
+    Boolean(old.keepTogether) !== Boolean(input.keepTogether)
+  )
+    throw Error("La preferenza Gruppo unito è modificabile prima dell’accomodamento.");
+  if (
+    input.keepTogether && input.splitSeating &&
+    input.status !== "pending" && input.status !== "cancelled"
+  )
+    throw Error("Usa «Trova disposizioni» e conferma una tavolata unica per il gruppo.");
+  if (
     old &&
     bookingDetailsLocked(old) &&
     protectedFields.some(
@@ -316,6 +326,7 @@ export function saveBookingInput(
       name: input.name,
       notes: input.notes,
       zone: input.zone,
+      keepTogether: input.keepTogether,
       ...(eventField && now !== undefined ? { [eventField]: now } : {}),
     };
     if (

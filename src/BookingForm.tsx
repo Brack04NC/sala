@@ -25,8 +25,10 @@ export function BookingForm({
   onSave,
   onDelete,
   onCompose,
+  onCancelCompose,
   onInputChange,
   composing,
+  composeError,
   composeTriggerRef,
 }: {
   booking: Booking;
@@ -37,12 +39,15 @@ export function BookingForm({
   onSave: (b: Booking, eventAt?: number) => void;
   onDelete: () => void;
   onCompose: (booking: Booking, automatic: boolean) => void;
+  onCancelCompose: () => void;
   onInputChange?: () => void;
   composing: boolean;
+  composeError?: string;
   composeTriggerRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const [b, setB] = useState({ ...booking }),
     [error, setError] = useState("");
+  const formError = error || composeError;
   const bookingDirty = JSON.stringify(b) !== JSON.stringify(booking);
   const locked = !isNew && bookingDetailsLocked(booking);
   const { date, time } = b;
@@ -111,6 +116,7 @@ export function BookingForm({
   const canCompose =
     ["pending", "confirmed", "arrived"].includes(booking.status) &&
     ["pending", "confirmed", "arrived"].includes(b.status);
+  const needsUnitedLayout = b.keepTogether && b.splitSeating && canCompose;
   const measuresReady =
     !!state.settings.tableModule && !!state.settings.guestPassage && !!state.settings.serviceAisle;
   const submit = (action: "save" | "manual" | "automatic") => {
@@ -191,7 +197,7 @@ export function BookingForm({
             event.preventDefault();
             submit("save");
           }}
-          aria-describedby={error ? "booking-error" : undefined}
+          aria-describedby={formError ? "booking-error" : undefined}
         >
           {locked && (
             <div className="info-box booking-lock-info">
@@ -411,6 +417,24 @@ export function BookingForm({
             </small>
           </label>
           <label className="form-field">
+            <span className="booking-group-choice">
+              <input
+                type="checkbox"
+                aria-labelledby="booking-group-label"
+                aria-describedby="booking-group-description"
+                checked={!!b.keepTogether}
+                disabled={!canCompose}
+                onChange={(e) => field("keepTogether", e.target.checked || undefined)}
+              />
+              <span id="booking-group-label">Gruppo unito</span>
+            </span>
+            <small id="booking-group-description">
+              {needsUnitedLayout
+                ? "Per salvare la preferenza, cerca e conferma una tavolata unica con «Trova disposizioni»."
+                : "Cerca una sola tavolata con posto per tutti."}
+            </small>
+          </label>
+          <label className="form-field">
             Note <span className="optional">facoltative</span>
             <textarea
               maxLength={500}
@@ -420,14 +444,14 @@ export function BookingForm({
               onChange={(e) => field("notes", e.target.value)}
             />
           </label>
-          {error && (
+          {formError && (
             <div
               id="booking-error"
               className="form-error"
               role="alert"
               tabIndex={-1}
             >
-              {error}
+              {formError}
             </div>
           )}
           {b.issue && <div className="info-box">{b.issue}</div>}
@@ -447,12 +471,14 @@ export function BookingForm({
                   <button
                     className="button secondary small"
                     type="button"
-                    disabled={composing}
-                    onClick={(event) => compose(event.currentTarget, "automatic")}
+                    onClick={(event) => composing ? onCancelCompose() : compose(event.currentTarget, "automatic")}
                   >
-                    <Sparkles size={15} />
-                    {composing ? "Ricerca in corso…" : "Trova disposizioni"}
+                    {composing ? <X size={15} /> : <Sparkles size={15} />}
+                    {composing ? "Interrompi ricerca" : "Trova disposizioni"}
                   </button>
+                  <small className="booking-search-status" role="status">
+                    {composing ? "Verifica delle disposizioni in corso…" : ""}
+                  </small>
                 </>
               ) : (
                 <small>Per comporre una tavolata, inserisci le misure del locale nelle Impostazioni.</small>

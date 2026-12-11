@@ -37,6 +37,7 @@ import {
   initializeOperations,
   recordTransition,
 } from "../src/operations";
+import { backupText, parseBackup } from "../src/storage";
 import type { AppState, Booking, Table } from "../src/types";
 const DATE = "2026-10-28",
   TIME = 1170,
@@ -88,6 +89,24 @@ function oldSix(): AppState {
   ];
   return s;
 }
+
+test("the united-table preference survives saving a confirmed booking, history and a backup round trip", () => {
+  const initial = oldSix();
+  const previous = b({ guests: 4, status: "confirmed", tables: ["A", "B"] });
+  initial.bookings = [previous];
+  const saved = saveBookingInput(initial, { ...previous, keepTogether: true }, NOW);
+  const recorded = recordTransition(initial, saved, NOW);
+  const restored = parseBackup(backupText(recorded)).payload;
+  assert.equal(restored.bookings[0].keepTogether, true);
+  assert.deepEqual(restored.bookings[0].tables, previous.tables);
+  const updated = restored.history?.filter((entry) => entry.entityId === previous.id).at(-1);
+  assert.equal(updated?.before?.booking.keepTogether, undefined);
+  assert.equal(updated?.after?.booking.keepTogether, true);
+  const malformed = JSON.parse(backupText(recorded));
+  malformed.payload.bookings[0].keepTogether = "true";
+  assert.throws(() => parseBackup(JSON.stringify(malformed)), /Gruppo unito/);
+});
+
 test("Assignment ranks seat fit before physical unit count and preferred zone", () => {
   const s = oldSix();
   s.assemblies = [];

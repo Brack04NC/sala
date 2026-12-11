@@ -56,6 +56,11 @@
   color: #295a43;
 }
 
+.proposal-choice-details .proposal-passage-warning {
+  color: #962e20;
+  font-weight: 700;
+}
+
 .proposal-map-key {
   color: var(--muted);
   font-size: 11px;

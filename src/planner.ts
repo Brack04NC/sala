@@ -15,25 +15,77 @@ import {
   seatingSlots,
   validLayout,
 } from "./geometry";
-import { assessCirculation, type CirculationAssessment } from "./circulation";
+import { assessCirculation, type CirculationAssessment, type CirculationBottleneck } from "./circulation";
 import { forbiddenAreas, roomOf } from "./room";
 
-export interface JoinedLayout {
+export interface ProposalPassage {
+  minimumPassage?: number;
+  reducedPassages?: true;
+  guestBottleneck?: CirculationBottleneck;
+  serviceBottleneck?: CirculationBottleneck;
+}
+
+type AssessedPassage = CirculationAssessment & { reducedPassages?: true };
+
+/** Lower widths are for inspection. The room's acceptance thresholds stay unchanged. */
+export function assessSearchCirculation(
+  room: RoomPlan,
+  tables: Table[],
+  seats: Readonly<Record<string, readonly Rect[]>>,
+  guestPassage: number,
+  serviceAisle: number,
+  previewFloor?: number,
+): AssessedPassage {
+  const strict = assessCirculation(room, tables, seats, guestPassage, serviceAisle);
+  if (!previewFloor || !guestPassage || !serviceAisle) return strict;
+  if (!strict.error) {
+    if (strict.minimumWidth >= previewFloor) return strict;
+    return {
+      ...strict,
+      margin: strict.minimumWidth - previewFloor,
+      error: `Il passaggio minimo di ${strict.minimumWidth} cm è inferiore ai ${previewFloor} cm della ricerca.`,
+    };
+  }
+  const preview = assessCirculation(room, tables, seats, previewFloor, previewFloor);
+  if (preview.error) return strict;
+  const guest = preview.guestBottleneck;
+  const service = preview.serviceBottleneck;
+  return {
+    ...preview,
+    margin: Math.min(
+      (guest?.width ?? preview.minimumWidth) - guestPassage,
+      (service?.width ?? preview.minimumWidth) - serviceAisle,
+    ),
+    reducedPassages: true,
+    guestBottleneck: guest && { ...guest, required: guestPassage },
+    serviceBottleneck: service && { ...service, required: serviceAisle },
+  };
+}
+
+export function proposalPassage(circulation?: AssessedPassage): ProposalPassage {
+  return {
+    minimumPassage: circulation && !circulation.error ? circulation.minimumWidth : undefined,
+    reducedPassages: circulation?.reducedPassages,
+    guestBottleneck: circulation?.guestBottleneck,
+    serviceBottleneck: circulation?.serviceBottleneck,
+  };
+}
+
+export interface JoinedLayout extends ProposalPassage {
   tables: Table[];
   assemblies: Assembly[];
   group: Assembly;
   affected: string[];
   shape?: string;
-  minimumPassage?: number;
 }
-export interface BanquetVariant {
+export interface BanquetVariant extends ProposalPassage {
   tables: Table[];
   assemblies: Assembly[];
   groups: Assembly[];
   shape: string;
-  minimumPassage?: number;
 }
-export const BANQUET_SHAPES = ["E", "L", "Due tavolate parallele"] as const;
+export const PARALLEL_BANQUET_SHAPE = "Due tavolate parallele";
+export const BANQUET_SHAPES = ["E", "L", "C", "U", PARALLEL_BANQUET_SHAPE] as const;
 
 export function verifyBanquetVariant(
   state: AppState,
@@ -41,6 +93,7 @@ export function verifyBanquetVariant(
   tables: Table[],
   groups: Assembly[],
   shape: string,
+  previewFloor?: number,
 ): BanquetVariant | undefined {
   const room = roomOf(state), { clearance, guestPassage, serviceAisle } = state.settings;
   const selected = new Set(groups.flatMap((group) => group.tableIds));
@@ -55,14 +108,14 @@ export function verifyBanquetVariant(
   }), ...fitted];
   if (
     fitted.reduce((sum, group) => sum + group.capacity, 0) < booking.guests ||
-    (fitted.length === 2 && !areParallelRows(tables, fitted)) ||
+    (fitted.length === 2 && (booking.keepTogether || !areParallelRows(tables, fitted))) ||
     validLayout(tables, assemblies, clearance, room)
   ) return;
   const circulation = guestPassage || serviceAisle
-    ? assessCirculation(room, tables, seats, guestPassage ?? 0, serviceAisle ?? 0)
+    ? assessSearchCirculation(room, tables, seats, guestPassage ?? 0, serviceAisle ?? 0, previewFloor)
     : undefined;
   if (circulation?.error) return;
-  return { tables, assemblies, groups: fitted, shape, minimumPassage: circulation?.minimumWidth };
+  return { tables, assemblies, groups: fitted, shape, ...proposalPassage(circulation) };
 }
 interface Unit {
   ids: string[];
@@ -84,6 +137,7 @@ export interface JoinSearchReport {
 }
 interface JoinVariantSearch {
   deadline: number;
+  previewFloor?: number;
   offer(layout: JoinedLayout): boolean;
 }
 const changed = (a: Table, b: Table) =>
@@ -439,15 +493,21 @@ function* joinShapes(order: Table[], vertical: boolean, variants: boolean, focus
     if (variants) yield offer("L", mirror(elbow));
   }
   if (order.length < 4) return;
-  const u = row(order.slice(0, -2 * legLength), false);
-  if (u.length >= 2) {
+  const fork = vertical ? "C" : "U";
+  const arms = focus === fork && legLength > 1
+    ? [[legLength, legLength], [legLength - 1, legLength - 1],
+        [legLength - 1, legLength], [legLength, legLength - 1]]
+    : [[legLength, legLength]];
+  for (const [first, last] of arms) {
+    const u = row(order.slice(0, -first - last), false);
+    if (u.length < 2) continue;
     const horseshoe = [
       ...u,
-      ...leg(order.slice(-2 * legLength, -legLength), u[0], false),
-      ...leg(order.slice(-legLength), u.at(-1)!, true),
+      ...leg(order.slice(-first - last, -last), u[0], false),
+      ...leg(order.slice(-last), u.at(-1)!, true),
     ];
-    yield offer("U", horseshoe);
-    if (variants) yield offer("U", mirror(horseshoe));
+    yield offer(fork, horseshoe);
+    if (variants) yield offer(fork, mirror(horseshoe));
   }
 
   if (order.length < 6) return;
@@ -505,6 +565,7 @@ function packBanquet(
   preferAfter: number | undefined,
   deadline: number,
   accept: (tables: Table[]) => BanquetVariant | undefined,
+  previewFloor?: number,
 ): BanquetVariant | undefined {
   const room = roomOf(state), obstacles = forbiddenAreas(room);
   const { clearance, guestPassage = 0, serviceAisle = 0 } = state.settings;
@@ -523,7 +584,9 @@ function packBanquet(
   if (immovable.some((table) => placed.some((item) => intersects(item, table)))) return;
   const allFixed = [...placed, ...immovable];
   const fixedSeats = configureSeating(allFixed, groups, room, clearance);
-  const gap = Math.max(clearance, Math.min(guestPassage, serviceAisle) / 2);
+  const gap = previewFloor === undefined
+    ? Math.max(clearance, Math.min(guestPassage, serviceAisle) / 2)
+    : Math.min(previewFloor, guestPassage, serviceAisle) / 2;
   const padding = (rect: Rect) => envelope(rect, gap);
   const fixedBoxes = allFixed.flatMap((table) => [table, ...fixedSeats[table.id]]);
   const fixedPadded = fixedBoxes.map(padding);
@@ -597,6 +660,7 @@ export function planBanquetVariants(
   accept: (variant: BanquetVariant) => boolean,
   completedFamilies: string[] = [],
   report?: JoinSearchReport,
+  previewFloor?: number,
 ): BanquetVariant[] {
   const room = roomOf(state), obstacles = forbiddenAreas(room);
   const { clearance, guestPassage = 0, serviceAisle = 0 } = state.settings;
@@ -606,15 +670,16 @@ export function planBanquetVariants(
   if (original.length < 4 || original.reduce((n, table) => n + joinedSeatUpperBound(table), 0) < booking.guests)
     return [];
   const results: BanquetVariant[] = [];
-  const families = [...BANQUET_SHAPES, "U", "Linea", "Blocco"]
-    .filter((family) => !completedFamilies.includes(family));
-  const parallel = BANQUET_SHAPES[2];
+  const parallel = PARALLEL_BANQUET_SHAPE;
+  const families = [...BANQUET_SHAPES, "Linea", "Blocco"]
+    .filter((family) => !completedFamilies.includes(family) && !(booking.keepTogether && family === parallel));
   const seatDepth = Math.max(clearance, ...original.flatMap((t) => seatingSlots(t).map((seat) =>
     Math.max(t.x - seat.x, t.y - seat.y, seat.x + seat.w - t.x - t.w, seat.y + seat.h - t.y - t.h),
   )));
   const margin = Math.max(guestPassage, serviceAisle) + seatDepth;
   const partition = room.elements.filter((item) => item.kind === "column")
     .sort((a, b) => a.y - b.y)[0];
+  const originalById = new Map(original.map((table) => [table.id, table]));
   function* placements(
     family: string,
     familyDeadline: number,
@@ -648,20 +713,32 @@ export function planBanquetVariants(
           const box = bounds(shape.tables);
           if (box.w > room.w || box.h > room.h) continue;
           const templates = shape.ids.map((tableIds, i): Assembly => ({ id: String(i), tableIds, capacity: 0, label: "" }));
-          const capacity = templates.reduce((sum, group) => sum + chooseAssemblySeating(
+          const fitted = templates.map((group) => chooseAssemblySeating(
             shape.tables, templates, group.id, booking.guests, undefined, clearance,
-          ).capacity, 0);
+          ));
+          const capacity = fitted.reduce((sum, group) => sum + group.capacity, 0);
           countSeats(capacity);
           if (capacity < booking.guests) continue;
-          const xs = anchors(room.w - box.w, [
+          const occupied = ["E", "C", "U"].includes(family) ? bounds([
+            ...shape.tables, ...Object.values(configureSeating(shape.tables, fitted, undefined, clearance)).flat(),
+          ]) : undefined;
+          const passage = Math.max(guestPassage, serviceAisle);
+          const maxX = room.w - box.w, maxY = room.h - box.h;
+          const xs = anchors(maxX, [
             0, margin, room.w - box.w - margin,
-            ...shape.tables.map((t) => original.find((old) => old.id === t.id)!.x - t.x),
+            ...shape.tables.map((t) => originalById.get(t.id)!.x - t.x),
             ...obstacles.flatMap((o) => [o.x - box.w, o.x - box.w - seatDepth, o.x + o.w + seatDepth]),
+            ...(occupied ? [passage - occupied.x, room.w - passage - occupied.x - occupied.w,
+              ...obstacles.flatMap((o) => [o.x - passage - occupied.x - occupied.w, o.x + o.w + passage - occupied.x]),
+            ] : []),
           ]);
-          const ys = anchors(room.h - box.h, [
+          const ys = anchors(maxY, [
             0, margin, room.h - box.h - margin,
-            ...shape.tables.map((t) => original.find((old) => old.id === t.id)!.y - t.y),
+            ...shape.tables.map((t) => originalById.get(t.id)!.y - t.y),
             ...obstacles.flatMap((o) => [o.y - box.h, o.y - box.h - seatDepth, o.y + o.h + seatDepth]),
+            ...(occupied ? [passage - occupied.y, room.h - passage - occupied.y - occupied.h,
+              ...obstacles.flatMap((o) => [o.y - passage - occupied.y - occupied.h, o.y + o.h + passage - occupied.y]),
+            ] : []),
           ]);
           const attempts = xs.flatMap((x) => ys.map((y) => ({ x, y })));
           const high = family === parallel && partition;
@@ -670,14 +747,44 @@ export function planBanquetVariants(
               Math.abs(a.y - margin) - Math.abs(b.y - margin) || Math.abs(a.x - 25) - Math.abs(b.x - 25)
             : Math.abs(a.x - order[0].x) + Math.abs(a.y - order[0].y) -
               Math.abs(b.x - order[0].x) - Math.abs(b.y - order[0].y));
+          // Sample positions from different parts of the room before filling one
+          // corner with small offsets. Within each part, prefer clearance behind chairs.
+          function* acrossRoomSectors(extent: Rect) {
+            const sectors = new Map<number, Array<{ attempt: (typeof attempts)[number]; deficit: number }>>();
+            for (const attempt of attempts) {
+              const { x, y } = attempt;
+              const gap = Math.min(x + extent.x, y + extent.y,
+                room.w - x - extent.x - extent.w, room.h - y - extent.y - extent.h);
+              const col = Number(x > maxX / 2);
+              const row = Math.min(2, Math.floor(y / Math.max(1, maxY) * 3));
+              const key = row * 2 + col;
+              const placements = sectors.get(key) ?? [];
+              placements.push({ attempt, deficit: Math.max(0, passage - gap) });
+              sectors.set(key, placements);
+            }
+            const positions = [...sectors.values()];
+            for (const entries of positions) entries.sort((a, b) => a.deficit - b.deficit);
+            for (const [index, nearby] of attempts.entries()) {
+              yield nearby;
+              for (const entries of positions) {
+                const candidate = entries[index];
+                if (candidate) yield candidate.attempt;
+              }
+            }
+          }
+          const ordered = occupied ? acrossRoomSectors(occupied) : attempts;
+          const seen = new Set<(typeof attempts)[number]>();
           let offered = 0;
-          for (const { x, y } of attempts) {
+          for (const attempt of ordered) {
             if (Date.now() >= familyDeadline) return;
+            if (seen.has(attempt)) continue;
+            seen.add(attempt);
+            const { x, y } = attempt;
             const tables = shape.tables.map((t) => ({ ...t, x: t.x + x, y: t.y + y }));
             if (tables.some((t) => !legalBox(t, t.seatProfile ? 0 : clearance, room, obstacles))) continue;
             yield { tables, ids: shape.ids, ...(high && y + box.h <= partition.y ? { preferAfter: partition.y + partition.h } : {}) };
             // Sample each contact pattern before spending the budget on offsets.
-            if (++offered >= 8) break;
+            if (++offered >= (occupied ? 16 : 8)) break;
           }
         }
       }
@@ -691,7 +798,10 @@ export function planBanquetVariants(
       ? Math.floor((deadline - now) / priority)
       : Math.min(deadline - now, 200));
     let bestCapacity = 0;
-    let closestCirculation: CirculationAssessment | undefined;
+    let bestPlacedCapacity = 0;
+    let locallyFeasible = false;
+    let narrowed: BanquetVariant | undefined;
+    let closestCirculation: { assessment: CirculationAssessment; capacity: number } | undefined;
     const countSeats = (capacity: number) => { bestCapacity = Math.max(bestCapacity, capacity); };
     for (const placement of placements(family, familyDeadline, countSeats)) {
       if (Date.now() >= familyDeadline) break;
@@ -707,32 +817,53 @@ export function planBanquetVariants(
       groups = groups.map((group) => chooseAssemblySeating(
         placement.tables, [...external, ...groups], group.id, booking.guests, room, clearance,
       ));
-      if (groups.reduce((sum, group) => sum + group.capacity, 0) < booking.guests ||
-          validLayout(placement.tables, groups, clearance, room)) continue;
+      if (validLayout(placement.tables, groups, clearance, room)) continue;
+      const capacity = groups.reduce((sum, group) => sum + group.capacity, 0);
+      bestPlacedCapacity = Math.max(bestPlacedCapacity, capacity);
+      if (capacity < booking.guests) continue;
       if (guestPassage && serviceAisle) {
-        const circulation = assessCirculation(
+        const circulation = assessSearchCirculation(
           room, placement.tables, configureSeating(placement.tables, groups, room, clearance), guestPassage, serviceAisle,
+          previewFloor,
         );
         if (circulation.error) {
-          if (!closestCirculation || circulation.margin > closestCirculation.margin)
-            closestCirculation = circulation;
+          if (!closestCirculation || circulation.margin > closestCirculation.assessment.margin)
+            closestCirculation = { assessment: circulation, capacity };
           continue;
         }
+        locallyFeasible ||= !circulation.reducedPassages;
+      } else {
+        locallyFeasible = true;
       }
       const result = packBanquet(state, placement.tables, [...external, ...groups], movable, placement.preferAfter,
         Math.min(familyDeadline, Date.now() + 140), (tables) => {
-          const candidate = verifyBanquetVariant(state, booking, tables, groups, family);
+          const candidate = verifyBanquetVariant(state, booking, tables, groups, family, previewFloor);
+          if (candidate?.reducedPassages && narrowed &&
+              (candidate.minimumPassage ?? 0) <= (narrowed.minimumPassage ?? 0)) return undefined;
           return candidate && accept(candidate) ? candidate : undefined;
-        });
+        }, previewFloor);
       if (result) {
+        if (result.reducedPassages) {
+          narrowed = result;
+          continue;
+        }
         results.push(result);
         break;
       }
     }
+    if (narrowed && !results.some(({ shape }) => shape === family)) results.push(narrowed);
     if (report && BANQUET_SHAPES.some((name) => family === name) && !results.some(({ shape }) => shape === family)) {
-      const reason = closestCirculation?.error ?? (bestCapacity > 0 && bestCapacity < booking.guests
-        ? `Le composizioni esplorate raggiungono ${bestCapacity} posti su ${booking.guests} prima del posizionamento.`
-        : undefined);
+      let reason: string | undefined;
+      if (locallyFeasible) {
+        reason = "Una variante rispetta capienza e passaggi da sola. Il riassetto con gli altri tavoli è ancora da verificare.";
+      } else if (closestCirculation) {
+        const { assessment, capacity } = closestCirculation;
+        reason = `Variante esaminata con ${capacity} sedute prima di ricollocare gli altri tavoli. ${assessment.error}`;
+      } else if (bestPlacedCapacity > 0) {
+        reason = `Nelle posizioni provate in pianta si contano fino a ${bestPlacedCapacity} sedute su ${booking.guests}.`;
+      } else if (bestCapacity > 0 && bestCapacity < booking.guests) {
+        reason = `Le composizioni esplorate raggiungono ${bestCapacity} posti su ${booking.guests} prima del posizionamento.`;
+      }
       if (reason) (report.shapeDiagnostics ??= {})[family] = reason;
     }
   }
@@ -990,12 +1121,13 @@ export function planJoin(
         continue;
       }
       audited++;
-      const circulation = assessCirculation(
+      const circulation = assessSearchCirculation(
         room,
         tables,
         configureSeating(tables, assemblies, room, clearance),
         guestPassage ?? 0,
         serviceAisle ?? 0,
+        variants?.previewFloor,
       );
       if (circulation.error) {
         if (report && circulation.margin > closestFailure) {
@@ -1004,8 +1136,8 @@ export function planJoin(
         }
         continue;
       }
-      firstSuccess ??= audited;
-      const measured = { ...result, minimumPassage: circulation.minimumWidth };
+      if (!circulation.reducedPassages) firstSuccess ??= audited;
+      const measured = { ...result, ...proposalPassage(circulation) };
       if (variants?.offer(measured)) return best ?? measured;
       const moves = tables.filter((t, i) => changed(t, state.tables[i])).length;
       if (

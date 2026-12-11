@@ -248,16 +248,18 @@ export function PassageMarkers({
       ).join(". ")}
     >
       {markers.map(({ point, name, color }, i) => {
+        const narrow = point.width < point.required;
+        const ink = narrow ? "#a53d2a" : color;
         const label = `${name} ${point.width} cm`;
         const width = label.length * 13 + 18;
         const x = Math.min(room.w - width / 2, Math.max(width / 2, point.x));
         const y = labelRows?.[i] ?? point.y + (point.y < 55 ? 35 : -35);
         return (
-          <g key={name}>
-            <path d={`M${point.x},${point.y} L${x},${y}`} fill="none" stroke={color} vectorEffect="non-scaling-stroke" />
-            <circle cx={point.x} cy={point.y} r="7" fill="#fff" stroke={color} strokeWidth="3" vectorEffect="non-scaling-stroke" />
-            <rect x={x - width / 2} y={y - 14} width={width} height="28" rx="8" fill="#fff" stroke={color} vectorEffect="non-scaling-stroke" />
-            <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fill={color} fontSize="22" fontWeight="650">
+          <g key={name} data-below-limit={narrow || undefined}>
+            <path d={`M${point.x},${point.y} L${x},${y}`} fill="none" stroke={ink} vectorEffect="non-scaling-stroke" />
+            <circle cx={point.x} cy={point.y} r="7" fill="#fff" stroke={ink} strokeWidth="3" vectorEffect="non-scaling-stroke" />
+            <rect x={x - width / 2} y={y - 14} width={width} height="28" rx="8" fill={narrow ? "#fff2ed" : "#fff"} stroke={ink} vectorEffect="non-scaling-stroke" />
+            <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fill={ink} fontSize="22" fontWeight="650">
               {label}
             </text>
           </g>

@@ -57,8 +57,10 @@ function booking(b: any) {
     typeof b.time !== "string"
   )
     throw Error("Prenotazione non valida.");
+  if (b.keepTogether !== undefined && typeof b.keepTogether !== "boolean")
+    throw Error("Preferenza Gruppo unito non valida.");
   if (b.splitSeating !== undefined && (
-    b.splitSeating !== true || b.tables.length < 4 ||
+    b.splitSeating !== true || b.keepTogether || b.tables.length < 4 ||
     b.status === "pending" || b.status === "cancelled"
   ))
     throw Error("Assegnazione su due file non valida.");

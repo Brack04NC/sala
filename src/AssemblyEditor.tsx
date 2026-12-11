@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, RefObject } from "react";
-import { Check, Plus, RotateCw, Trash2, Undo2, X } from "lucide-react";
+import { Check, Plus, RotateCw, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import {
   eligibleTableIds,
   previewAssembly,
@@ -8,7 +8,7 @@ import {
   type AssemblyPlacement,
 } from "./assemblyDraft";
 import { configureSeating, sharedEdge } from "./geometry";
-import { assessCirculation } from "./circulation";
+import { assessCirculation, type CirculationAssessment } from "./circulation";
 import { arrangementShape, assignmentCapacity, bookingTableIds, bookingUsesCurrentLayout, effectiveTableIds, overlaps } from "./engine";
 import { Modal, confirmDiscard, useUnsavedChanges } from "./Modal";
 import { ProposalChoices, type ProposalDraftSummary } from "./ProposalChoices";
@@ -148,6 +148,11 @@ function previewLayout({
   return { suggestion, sourceTables, sourceGroups, baseIds, ids, tables, draft, checkError, seats, count, splitGroups };
 }
 
+function belowMinimum(circulation?: CirculationAssessment) {
+  return [circulation?.guestBottleneck, circulation?.serviceBottleneck, circulation?.bottleneck]
+    .find((point) => point && point.width < point.required);
+}
+
 function summarizeDraft(
   preview: ReturnType<typeof previewLayout>,
   state: AppState,
@@ -174,6 +179,7 @@ function summarizeDraft(
       minimumPassage: circulation?.minimumWidth,
       guestBottleneck: circulation?.guestBottleneck,
       serviceBottleneck: circulation?.serviceBottleneck,
+      reducedPassages: Boolean(belowMinimum(circulation)),
       footprintArea: members.length
         ? occupiedArea([...members, ...members.flatMap(({ id }) => seats[id] ?? [])])
         : undefined,
@@ -266,6 +272,9 @@ export function AssemblyEditor({
   searched = false,
   stale = false,
   message,
+  loadingMore = false,
+  loadMoreError,
+  onLoadMore,
   returnFocusRef,
   onConfirm,
   onClose,
@@ -279,6 +288,9 @@ export function AssemblyEditor({
   searched?: boolean;
   stale?: boolean;
   message?: string;
+  loadingMore?: boolean;
+  loadMoreError?: string;
+  onLoadMore?: () => void;
   returnFocusRef?: RefObject<HTMLButtonElement | null>;
   onConfirm: (draft: AssemblyDraft) => void;
   onClose: () => void;
@@ -317,8 +329,19 @@ export function AssemblyEditor({
   const slider = useRef<AssemblyPlacement | null>(null);
   const gesture = useRef<Drag | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const searchHelpId = useId();
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const dialogHeading = useRef<HTMLHeadingElement>(null);
+  const requestedMore = useRef(false);
   const dirty = Object.values(drafts).some((d) => d.history.length > 0);
   useUnsavedChanges("prenotazione", dirty);
+  useEffect(() => {
+    if (!requestedMore.current || loadingMore) return;
+    requestedMore.current = false;
+    if (document.activeElement !== document.body && document.activeElement !== moreButton.current) return;
+    (moreButton.current ?? resultsHeading.current ?? dialogHeading.current)?.focus({ preventScroll: true });
+  }, [loadingMore, onLoadMore]);
   useEffect(() => () => {
     const frame = gesture.current?.frame;
     if (frame !== undefined && frame !== null) cancelAnimationFrame(frame);
@@ -432,10 +455,19 @@ export function AssemblyEditor({
   const addedSeats = count - baseCount;
   const changedSeats = baseCount - originalCount;
   const referenceCirculation = reference ? currentLayout?.circulation : undefined;
-  const circulation = draft?.circulation ?? referenceCirculation;
+  const strictCirculation = draft?.circulation ?? referenceCirculation;
+  const reducedMetrics = !selectedDraft && suggestion?.comparison?.reducedPassages ? suggestion.comparison : undefined;
+  const circulation = strictCirculation && reducedMetrics ? {
+    ...strictCirculation,
+    minimumWidth: reducedMetrics.minimumPassage ?? strictCirculation.minimumWidth,
+    guestBottleneck: reducedMetrics.guestBottleneck ?? strictCirculation.guestBottleneck,
+    serviceBottleneck: reducedMetrics.serviceBottleneck ?? strictCirculation.serviceBottleneck,
+  } : strictCirculation;
   const freeTableIds = reference || selectedDraft ? choices : suggestion?.comparison?.availableTableIds;
   const setupOperations = suggestion?.moved.length ? suggestion.operations : [];
   const stalePreview = dragPlacement !== null && dragPlacement !== checkedDrag;
+  const narrowPoint = stalePreview ? undefined : belowMinimum(circulation);
+  const narrowProposal = !stalePreview && !reference && Boolean(narrowPoint || reducedMetrics);
   const space = useMemo(() => reference
     ? currentLayout?.space
     : !stalePreview && (draft || suggestion) ? usableSpace(state, preview) : undefined,
@@ -603,7 +635,8 @@ export function AssemblyEditor({
   };
 
   const groupSeats = count;
-  const canConfirm = !reference && !stale && draft && !draft.error && groupSeats >= booking.guests && !dragPlacement && !stalePreview;
+  const canConfirm = !reference && !stale && draft && !draft.error && !narrowProposal &&
+    groupSeats >= booking.guests && !dragPlacement && !stalePreview;
   const minimum = circulation?.minimumWidth;
   const heading = reference ? "Disposizione attuale" : splitRows.length ? "Tavolate separate"
     : layout.seed ? "Componi i tavoli" : "Scegli il tavolo di partenza";
@@ -621,7 +654,7 @@ export function AssemblyEditor({
       <section className="assembly-editor">
         <header className="assembly-editor-header">
           <div>
-            <h2>{heading}</h2>
+            <h2 ref={dialogHeading} tabIndex={-1}>{heading}</h2>
             <p>{booking.name || "Nuova prenotazione"} · {booking.guests} {booking.guests === 1 ? "ospite" : "ospiti"}</p>
           </div>
           <button type="button" className="icon-button" aria-label="Chiudi composizione" onClick={close}>
@@ -635,6 +668,7 @@ export function AssemblyEditor({
             onSelect={selectProposal}
             draftSummaries={draftSummaries}
             referenceSummary={currentLayout?.summary}
+            headingRef={resultsHeading}
             otherChanges={proposalImpacts.map((impacts) => ({
               total: impacts.length,
               changed: impacts.filter(({ movedIds, before, after }) => movedIds.length || before !== after).length,
@@ -642,7 +676,32 @@ export function AssemblyEditor({
             scope="booking"
           />
         )}
-        {message && <p className="assembly-editor-message" role="status">{message}</p>}
+        {(message || onLoadMore || loadMoreError) && (
+          <div className="assembly-search-info">
+            {(message || loadingMore) && (
+              <p className="assembly-editor-message" role="status">
+                {loadingMore ? "Ricerca di altre disposizioni in corso…" : message}
+              </p>
+            )}
+            {onLoadMore && (
+              <div className="assembly-load-more">
+                <button
+                  ref={moreButton}
+                  type="button"
+                  className="button secondary small"
+                  aria-describedby={searchHelpId}
+                  disabled={loadingMore || stale}
+                  onClick={() => {
+                    requestedMore.current = true;
+                    onLoadMore();
+                  }}
+                >Carica altre disposizioni</button>
+                <p id={searchHelpId} className="assembly-hint">Cerca anche con passaggi sotto i 20 cm.</p>
+              </div>
+            )}
+            {loadMoreError && <p className="assembly-validation" role="alert">{loadMoreError}</p>}
+          </div>
+        )}
         {searched && proposals.length === 0 && (
           <button type="button" className="button secondary small assembly-search-fallback" onClick={() => {
             selectProposal(null);
@@ -652,6 +711,16 @@ export function AssemblyEditor({
           </button>
         )}
         {stale && <p className="assembly-validation" role="alert">La sala è cambiata. Chiudi l’anteprima e cerca nuove disposizioni.</p>}
+        {narrowProposal && (
+          <p className="assembly-passage-warning" role="alert">
+            <TriangleAlert size={18} aria-hidden="true" />
+            <span>
+              <strong>Passaggi sotto i minimi.</strong>{" "}
+              {narrowPoint && `Il punto evidenziato misura ${narrowPoint.width} cm e ne richiede ${narrowPoint.required}. `}
+              Allarga i passaggi per confermare la composizione.
+            </span>
+          </p>
+        )}
         <div className="assembly-editor-body">
           <div className="assembly-editor-plan">
             <svg
@@ -889,7 +958,9 @@ export function AssemblyEditor({
             )}
             {!stalePreview && !circulation?.guestBottleneck && !circulation?.serviceBottleneck &&
               minimum !== undefined && Number.isFinite(minimum) && (
-                <span><strong>{Math.round(minimum)} cm</strong> passaggio minimo</span>
+                <span><strong>{Math.round(minimum)} cm</strong> passaggio minimo
+                  {circulation?.bottleneck && ` (min. ${circulation.bottleneck.required} cm)`}
+                </span>
               )}
             {space && <span><strong>{areaFormat.format(space.area)} m²</strong> utilizzabili</span>}
           </div>
@@ -908,7 +979,9 @@ export function AssemblyEditor({
           )}
           {stalePreview && <p className="assembly-hint">Verifica dei passaggi…</p>}
           {referenceCirculation?.error && <p className="assembly-validation">{referenceCirculation.error}</p>}
-          {draft?.error && !stalePreview && <p className="assembly-validation">{draft.error}</p>}
+          {draft?.error && !stalePreview && (!narrowProposal || draft.error !== circulation?.error) && (
+            <p className="assembly-validation">{draft.error}</p>
+          )}
           {draft && !draft.error && groupSeats < booking.guests && (
             <p className="assembly-hint">Mancano {booking.guests - groupSeats} posti. Puoi aggiungere altri tavoli.</p>
           )}

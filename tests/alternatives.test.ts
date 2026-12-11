@@ -71,6 +71,47 @@ test("a verified alternative can assign a free position-locked table without mov
   assert.equal(optimizeAlternatives(taken, date, time, request.id).proposals.length, 0);
 });
 
+test("booking previews use a 20 cm floor and broaden only on explicit request", () => {
+  const request = booking("small");
+  const room = {
+    w: 500, h: 400, elements: [{ id: "entrance", label: "Ingresso", kind: "door" as const,
+      side: "south" as const, x: 200, y: 375, w: 100, h: 25 }],
+  };
+  const fixed = (y: number): Table => ({
+    ...table("T1", 150, 4), y, w: 66, h: 66, locked: true, seatProfile: "square4",
+  });
+  const close = fixture([fixed(68)], [request]);
+  close.room = room;
+  close.settings = { ...close.settings, guestPassage: 50, serviceAisle: 50 };
+  const normal = optimizeAlternatives(close, date, time, request.id);
+  assert.equal(normal.canLoadMore, true);
+  const [preview] = normal.proposals;
+  assert.ok(preview);
+  assert.equal(preview.comparison?.minimumPassage, 20);
+  assert.equal(preview.comparison?.reducedPassages, true);
+  assert.equal(preview.comparison?.guestBottleneck?.required, 50);
+  assert.deepEqual(preview.tables, close.tables);
+  assert.throws(() => applyProposal(close, preview), /passaggio.*20 cm/i);
+  assert.deepEqual(close.bookings, [request]);
+  assert.equal(optimizeAlternatives(close, date, time).proposals.length, 0);
+
+  const tighter = { ...close, tables: [fixed(60)] };
+  const firstSearch = optimizeAlternatives(tighter, date, time, request.id);
+  assert.equal(firstSearch.proposals.length, 0);
+  assert.equal(firstSearch.canLoadMore, true);
+  const more = optimizeAlternatives(tighter, date, time, request.id, true);
+  assert.equal(more.canLoadMore, undefined);
+  assert.equal(more.proposals[0]?.comparison?.minimumPassage, 12);
+  assert.equal(more.proposals[0]?.comparison?.reducedPassages, true);
+
+  const lowerSettings = { ...tighter, settings: { ...tighter.settings, guestPassage: 10, serviceAisle: 10 } };
+  assert.equal(optimizeAlternatives(lowerSettings, date, time, request.id).proposals.length, 0);
+  const [permitted] = optimizeAlternatives(lowerSettings, date, time, request.id, true).proposals;
+  assert.equal(permitted?.comparison?.minimumPassage, 12);
+  assert.equal(permitted?.comparison?.reducedPassages, undefined);
+  assert.equal(applyProposal(lowerSettings, permitted).bookings[0].status, "confirmed");
+});
+
 test("a two-row draft commits and restores both rows for one booking", () => {
   const target = booking("gruppo", { guests: 7 });
   const other = booking("confermato", { status: "confirmed", tables: ["T5", "T6"], guests: 3 });
@@ -152,6 +193,54 @@ test("a two-row draft commits and restores both rows for one booking", () => {
   assert.deepEqual(pending.bookings[0].resizeFrom, rowIds.flat());
 });
 
+test("the together preference prevents automatic reuse of two separate rows", () => {
+  const rows = [["T1", "T2"], ["T3", "T4"]];
+  const previous = booking("previous", {
+    guests: 7, time: "17:00", status: "confirmed", tables: rows.flat(), splitSeating: true,
+  });
+  const target = booking("next", { guests: 7 });
+  const tables = rows.flatMap((ids, row) => ids.map((id, column) => ({
+    ...table(id, 100 + 70 * column), y: 120 + 190 * row, locked: true,
+  })));
+  const state = fixture(tables, [previous, target]);
+  state.assemblies = rows.map((tableIds, i) => ({
+    id: `row-${i}`, label: `Tavolata ${i + 1}`, tableIds, capacity: 4,
+  }));
+  const [unrestricted] = optimizeAlternatives(state, date, time).proposals;
+  assert.equal(unrestricted?.bookings.find(({ id }) => id === target.id)?.splitSeating, true);
+
+  const together = { ...state, bookings: [previous, { ...target, keepTogether: true }] };
+  assert.equal(optimizeAlternatives(together, date, time).proposals.length, 0);
+  assert.equal(optimizeAlternatives(together, date, time, target.id, true).proposals.length, 0);
+  assert.equal(validateBookings(together), null);
+});
+
+test("the broader united-group search offers distinct connected C and U previews", () => {
+  const target = booking("united", { guests: 16, keepTogether: true });
+  const tables = Array.from({ length: 6 }, (_, index): Table => ({
+    ...table(`T${index + 1}`, 100 + 200 * index, 4), y: 100, w: 132, h: 66,
+  }));
+  const state = fixture(tables, [target]);
+  state.room = {
+    w: 1500, h: 1200, elements: [{ id: "entrance", label: "Ingresso", kind: "door",
+      side: "south", x: 1000, y: 1175, w: 100, h: 25 }],
+  };
+  state.settings = { ...state.settings, guestPassage: 50, serviceAisle: 50 };
+  const result = optimizeAlternatives(state, date, time, target.id, true);
+  assert.equal(result.proposals[0]?.comparison?.reducedPassages, undefined);
+  assert.ok(result.proposals.every((p) => !p.bookings[0].splitSeating));
+  assert.ok(!result.missingShapes?.includes("Due tavolate parallele"));
+  for (const shape of ["C", "U"]) {
+    const preview = result.proposals.find((p) => p.comparison?.shape === shape);
+    assert.ok(preview);
+    assert.equal(preview.bookings[0].keepTogether, true);
+    assert.ok(preview.comparison!.usableSeats >= target.guests);
+    assert.equal(preview.comparison?.reducedPassages, true);
+    assert.ok(preview.assemblies.some((group) => group.tableIds.length === preview.bookings[0].tables.length &&
+      preview.bookings[0].tables.every((id) => group.tableIds.includes(id))));
+  }
+});
+
 test("several meaningful alternatives survive the shortlist and stay independent", () => {
   const start = fixture(
     Array.from({ length: 10 }, (_, i) => table(`T${i + 1}`, 70 + i * 145)),
@@ -222,7 +311,7 @@ test("demo alternatives seat all 45 guests and preserve the other parties and ro
   const start = bookingContext(demo, target);
   const original = structuredClone(start);
   const result = optimizeAlternatives(start, date, time, target.id);
-  assert.ok(result.proposals.length >= 2 && result.proposals.length <= 3);
+  assert.ok(result.proposals.length >= 2 && result.proposals.length <= 5);
   assert.ok(result.proposals.some((p) =>
     p.comparison?.shape === "L" &&
     p.comparison?.movedTables === 0 &&
@@ -254,8 +343,12 @@ test("demo alternatives seat all 45 guests and preserve the other parties and ro
     assert.ok(assignmentCapacity({ ...start, ...p }, assigned.tables, assigned.splitSeating) >= 45);
     assert.equal(assigned.guests, 45);
     assert.equal(p.comparison?.guests, 45);
-    assert.ok(p.comparison!.minimumPassage! >= 50);
+    assert.ok(p.comparison!.minimumPassage! >= 20);
     assert.deepEqual(p.bookings.slice(1), original.bookings.slice(1));
+    if (p.comparison?.reducedPassages) {
+      assert.throws(() => applyProposal(start, p), /passaggio|corsia/i);
+      continue;
+    }
     const draft = previewAssembly(start, date, time, assigned.tables[0], [], target, undefined, p);
     assert.equal(draft.error, null);
     assert.equal(draft.capacity, p.comparison?.usableSeats);

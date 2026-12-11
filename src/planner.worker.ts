@@ -7,11 +7,12 @@ self.onmessage = (
     date: string;
     time: number;
     targetBookingId?: string;
+    searchMore?: boolean;
   }>,
 ) => {
-  const { id, state, date, time, targetBookingId } = event.data;
+  const { id, state, date, time, targetBookingId, searchMore } = event.data;
   try {
-    self.postMessage({ id, search: optimizeAlternatives(state, date, time, targetBookingId) });
+    self.postMessage({ id, search: optimizeAlternatives(state, date, time, targetBookingId, searchMore) });
   } catch (error) {
     self.postMessage({ id, error: (error as Error).message });
   }

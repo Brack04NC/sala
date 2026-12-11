@@ -46,6 +46,138 @@ function previewTables(editor) {
   }));
 }
 
+test("booking search can stop, report errors and retry without changing the reservation", async (t) => {
+  const page = await openTestRoom(t, { onlyLockedTable: true });
+  const initial = await archive(page);
+  await page.evaluate(() => {
+    let attempts = 0;
+    window.Worker = class extends Worker {
+      postMessage(request) {
+        this.attempt = ++attempts;
+        if (this.attempt === 1) return;
+        if (this.attempt === 2) {
+          queueMicrotask(() => this.dispatchEvent(new Event("error")));
+          return;
+        }
+        if (this.attempt === 3) {
+          const search = {
+            proposals: [],
+            exhausted: true,
+            missingShapes: ["E"],
+            shapeDiagnostics: { E: "Passaggio ospiti di 38 cm, richiesti 50 cm." },
+            fallback: { diagnostics: { [request.targetBookingId]: "Limite della ricerca raggiunto." } },
+          };
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: { search } })));
+          return;
+        }
+        super.postMessage(request);
+      }
+      terminate() {
+        super.terminate();
+        if (this.attempt === 1) queueMicrotask(() => this.dispatchEvent(new Event("error")));
+      }
+    };
+  });
+  await button(page, "Nuova prenotazione").click();
+  const form = page.getByRole("dialog", { name: "Prenotazione", exact: true });
+  await form.getByLabel("Nome e cognome").fill("Ricerca da riprovare");
+  await form.getByLabel("Numero di persone").fill("4");
+  const find = button(form, "Trova disposizioni");
+  const editor = page.getByRole("dialog", { name: "Componi i tavoli" });
+
+  await find.click();
+  await form.getByRole("status").filter({ hasText: "Verifica delle disposizioni in corso" }).waitFor();
+  await button(form, "Interrompi ricerca").click();
+  await find.waitFor();
+  assert.equal(await form.getByRole("alert").count(), 0);
+  assert.equal(await editor.count(), 0);
+
+  await find.click();
+  await form.getByRole("alert").filter({ hasText: "Calcolo interrotto" }).waitFor();
+  assert.equal(await editor.count(), 0);
+
+  await find.click();
+  await editor.getByRole("status").filter({ hasText: "Limite della ricerca raggiunto" }).waitFor();
+  assert.match(await editor.getByRole("status").innerText(), /«E» · Passaggio ospiti di 38 cm/);
+  await button(editor, "Chiudi composizione").click();
+  assert.equal(await find.evaluate((element) => document.activeElement === element), true);
+
+  await find.click();
+  await editor.getByRole("radio", { name: /Proposta 1/ }).waitFor();
+  assert.match(await editor.getByRole("radio", { name: /Proposta 1/ }).innerText(), /4 posti per 4 ospiti/);
+  assert.deepEqual(await archive(page), initial);
+});
+
+test("more layouts require an explicit search and keep narrow proposals inspectable", async (t) => {
+  const page = await openTestRoom(t);
+  const initial = await archive(page);
+  await page.evaluate(() => {
+    window.passageSearchFlags = [];
+    window.Worker = class extends Worker {
+      postMessage({ id, state, date, time, targetBookingId, searchMore }) {
+        window.passageSearchFlags.push(searchMore);
+        const proposal = {
+          revision: state.revision, serviceDate: date, viewTime: time,
+          tables: state.tables, assemblies: state.assemblies,
+          bookings: state.bookings.map((item) => item.id === targetBookingId
+            ? { ...item, tables: ["Q1"], status: "confirmed" } : item),
+          operations: [], moved: [], assigned: [targetBookingId], unresolved: [],
+          comparison: { shape: "Tavolo singolo", usableSeats: 4, guests: 4, movedTables: 0, availableTables: 3 },
+        };
+        const narrow = {
+          ...proposal,
+          tables: proposal.tables.map((table) => table.id === "Q1" ? { ...table, x: 67 } : table),
+          comparison: { ...proposal.comparison, movedTables: 1, reducedPassages: true, minimumPassage: 19,
+            guestBottleneck: { x: 10, y: 240, width: 19, required: 60 } },
+        };
+        const reply = () => this.dispatchEvent(new MessageEvent("message", { data: { id, search: {
+          proposals: searchMore ? [proposal, narrow] : [proposal],
+          fallback: proposal, exhausted: true, canLoadMore: !searchMore,
+        } } }));
+        if (searchMore) window.finishPassageSearch = reply;
+        else queueMicrotask(reply);
+      }
+    };
+  });
+  await button(page, "Nuova prenotazione").click();
+  const form = page.getByRole("dialog", { name: "Prenotazione", exact: true });
+  await form.getByLabel("Nome e cognome").fill("Verifica passaggi stretti");
+  await form.getByLabel("Numero di persone").fill("4");
+  await button(form, "Trova disposizioni").click();
+
+  const editor = page.getByRole("dialog", { name: "Componi i tavoli" });
+  const more = button(editor, "Carica altre disposizioni");
+  const first = editor.getByRole("radio", { name: /^Proposta 1/ });
+  const second = editor.getByRole("radio", { name: /^Proposta 2/ });
+  const confirm = button(editor, "Conferma composizione");
+  await more.waitFor();
+  assert.match(await editor.locator(".assembly-load-more").innerText(), /Cerca anche con passaggi sotto i 20 cm/);
+  assert.deepEqual(await page.evaluate(() => window.passageSearchFlags), [false]);
+  assert.equal(await second.count(), 0);
+  await button(editor, "Aggiungi tavolo").click();
+  const edited = await previewTables(editor);
+  assert.match(await first.innerText(), /Bozza modificata/);
+
+  await more.click();
+  await editor.getByRole("status").filter({ hasText: "Ricerca di altre disposizioni in corso" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.passageSearchFlags), [false, true]);
+  assert.equal(await more.isEnabled(), false);
+  assert.match(await first.innerText(), /Bozza modificata/);
+  await page.evaluate(() => window.finishPassageSearch());
+
+  await second.waitFor();
+  assert.equal(await first.getAttribute("aria-checked"), "true");
+  assert.deepEqual(await previewTables(editor), edited);
+  assert.match(await second.innerText(), /Passaggi sotto i minimi/);
+  assert.match(await second.innerText(), /Passaggio ospiti 19 cm/);
+  await second.click();
+  assert.match(await editor.locator(".assembly-passage-warning").innerText(), /misura 19 cm e ne richiede 60/);
+  assert.equal(await confirm.isEnabled(), false);
+  assert.match(await editor.locator(".layout-passage-markers").getAttribute("aria-label"), /19 centimetri, richiesti 60/);
+  assert.equal(await editor.locator(".layout-passage-markers [data-below-limit]").count(), 1);
+  assert.deepEqual(await archive(page), initial);
+});
+
 test("a mobile booking can compare alternatives, retain an edit and commit the chosen layout once", async (t) => {
   const page = await openTestRoom(t, { mobile: true });
   const initial = await archive(page);
@@ -53,6 +185,7 @@ test("a mobile booking can compare alternatives, retain an edit and commit the c
   const form = page.getByRole("dialog", { name: "Prenotazione", exact: true });
   await form.getByLabel("Nome e cognome").fill("Confronto disposizioni");
   await form.getByLabel("Numero di persone").fill("4");
+  await form.getByRole("checkbox", { name: "Gruppo unito" }).check();
   await button(form, "Trova disposizioni").tap();
 
   const editor = page.getByRole("dialog", { name: "Componi i tavoli" });
@@ -122,6 +255,7 @@ test("a mobile booking can compare alternatives, retain an edit and commit the c
   assert.equal(saved.bookings.length, 1);
   assert.equal(reservation.name, "Confronto disposizioni");
   assert.equal(reservation.status, "confirmed");
+  assert.equal(reservation.keepTogether, true);
   assert.deepEqual([...reservation.tables].sort(), edited.filter(t => t.member).map(t => t.id).sort());
   for (const { id, x, y } of edited) {
     const table = saved.tables.find(t => t.id === id);
@@ -232,4 +366,14 @@ test("the 45-person demo compares layouts, shows usable space and confirms both 
   assert.deepEqual([...group.tables].sort(), candidate.filter(t => t.member).map(t => t.id).sort());
   for (const id of ["demo-2", "demo-3", "demo-4"])
     assert.deepEqual(saved.bookings.find(b => b.id === id).tables, initial.bookings.find(b => b.id === id).tables);
+
+  await button(page, "Giulia Bianchi").click();
+  await form.getByRole("checkbox", { name: "Gruppo unito" }).check();
+  await button(form, "Salva modifiche").click();
+  await form.getByRole("alert").filter({ hasText: "conferma una tavolata unica" }).waitFor();
+  assert.deepEqual(await archive(page), saved);
+  await button(form, "Trova disposizioni").click();
+  await editor.waitFor({ timeout: 20000 });
+  assert.equal(await editor.getByRole("radio", { name: /Due tavolate parallele/i }).count(), 0);
+  assert.deepEqual(await archive(page), saved);
 });
