@@ -1,5 +1,5 @@
 import type { AppState } from "./types";
-import { createDemo, migrateDemoOccupancy } from "./data";
+import { createDemo, migrateDemoOccupancy, migrateDemoRoom } from "./data";
 import { initializeOperations } from "./operations";
 import { initializeLayouts } from "./layouts";
 import { createDefaultRoom } from "./room";
@@ -47,14 +47,14 @@ export function parseBackup(raw: string): Backup {
   return { ...value, payload: migrate(value.payload) };
 }
 function migrate(state: AppState): AppState {
-  const result = initializeLayouts(
+  const result = migrateDemoRoom(initializeLayouts(
     initializeOperations(
       migrateDemoOccupancy({
         ...structuredClone(state),
         room: state.room ?? createDefaultRoom(),
       }),
     ),
-  );
+  ));
   validateArchive(result);
   return JSON.parse(JSON.stringify(result));
 }

@@ -7,14 +7,15 @@ import {
   type AssemblyDraft,
   type AssemblyPlacement,
 } from "./assemblyDraft";
-import { bounds, configureSeating, sharedEdge } from "./geometry";
+import { configureSeating, sharedEdge } from "./geometry";
 import { assessCirculation } from "./circulation";
 import { arrangementShape, assignmentCapacity, bookingTableIds, bookingUsesCurrentLayout, effectiveTableIds, overlaps } from "./engine";
 import { Modal, confirmDiscard, useUnsavedChanges } from "./Modal";
 import { ProposalChoices, type ProposalDraftSummary } from "./ProposalChoices";
-import { RoomFeature, RoomSurface } from "./RoomDrawing";
+import { LayoutSpace, PassageMarkers, RoomFeature, RoomSurface } from "./RoomDrawing";
 import { metres, roomOf } from "./room";
 import type { AppState, Booking, Proposal, Rect, Table, WallSide } from "./types";
+import { measureUsableSpace, occupiedArea } from "./usableSpace";
 import "./assembly-editor.css";
 
 const sides: Record<WallSide, string> = {
@@ -153,15 +154,15 @@ function summarizeDraft(
   choices: string[],
   guests: number,
   checking: boolean,
+  usableArea?: number,
 ): ProposalDraftSummary {
   const { tables, ids, seats, count, draft } = preview;
   const members = tables.filter(({ id }) => ids.includes(id));
-  const footprint = members.length ? bounds([...members, ...members.flatMap(({ id }) => seats[id] ?? [])]) : undefined;
+  const circulation = checking ? undefined : draft?.circulation;
   const movedTables = tables.filter((table) => {
     const before = state.tables.find(({ id }) => id === table.id);
     return before && movedTable(before, table);
   }).length;
-  const passage = draft?.circulation?.minimumWidth;
   return {
     tableIds: ids,
     comparison: {
@@ -170,10 +171,20 @@ function summarizeDraft(
       guests,
       movedTables,
       availableTables: choices.filter((id) => !ids.includes(id)).length,
-      minimumPassage: !checking && passage !== undefined && Number.isFinite(passage) ? Math.round(passage) : undefined,
-      footprintArea: footprint ? footprint.w * footprint.h / 10000 : undefined,
+      minimumPassage: circulation?.minimumWidth,
+      guestBottleneck: circulation?.guestBottleneck,
+      serviceBottleneck: circulation?.serviceBottleneck,
+      footprintArea: members.length
+        ? occupiedArea([...members, ...members.flatMap(({ id }) => seats[id] ?? [])])
+        : undefined,
+      usableArea,
     },
   };
+}
+
+function usableSpace(state: AppState, { tables, seats }: ReturnType<typeof previewLayout>) {
+  const { clearance, guestPassage, serviceAisle } = state.settings;
+  return measureUsableSpace(roomOf(state), tables, seats, clearance, guestPassage, serviceAisle);
 }
 
 function initialLayout(
@@ -242,6 +253,8 @@ function tableType(table: Table) {
 const sameFootprint = (a: Rect, b: Rect) =>
   Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1 &&
   Math.abs(a.w - b.w) < 0.1 && Math.abs(a.h - b.h) < 0.1;
+
+const areaFormat = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
 
 export function AssemblyEditor({
   state,
@@ -342,22 +355,37 @@ export function AssemblyEditor({
   const { suggestion, sourceTables, sourceGroups, baseIds, ids, tables, draft, checkError, seats, count } = preview;
   const splitRows = draft?.groups ?? preview.splitGroups;
   const splitRowByTable = new Map(splitRows.flatMap((group, index) => group.tableIds.map((id) => [id, index + 1] as const)));
-  const referenceSummary = useMemo(() => {
-    if (!proposals.length) return undefined;
+  const currentLayout = useMemo(() => {
+    if (!searched && !proposals.length) return undefined;
     const current = previewLayout({
       state, date, time, booking, layout: { seed: "", placements: [], useProposal: false }, reference: true,
     });
+    const { guestPassage, serviceAisle } = state.settings;
+    const circulation = guestPassage && serviceAisle
+      ? assessCirculation(roomOf(state), current.tables, current.seats, guestPassage, serviceAisle)
+      : undefined;
+    const space = usableSpace(state, current);
     const members = current.tables.filter(({ id }) => current.ids.includes(id));
-    if (!members.length) return undefined;
     return {
-      shape: current.splitGroups.length ? "Tavolate separate" : arrangementShape(members),
-      usableSeats: current.count,
-      seatGroups: current.splitGroups.map((group) => ({
-        tableIds: group.tableIds,
-        capacity: group.tableIds.reduce((total, id) => total + (current.seats[id]?.length ?? 0), 0),
-      })),
+      circulation,
+      space,
+      summary: {
+        shape: current.splitGroups.length ? "Tavolate separate" : members.length ? arrangementShape(members) : undefined,
+        usableSeats: current.count,
+        seatGroups: current.splitGroups.map((group) => ({
+          tableIds: group.tableIds,
+          capacity: group.tableIds.reduce((total, id) => total + (current.seats[id]?.length ?? 0), 0),
+        })),
+        minimumPassage: circulation?.minimumWidth,
+        guestBottleneck: circulation?.guestBottleneck,
+        serviceBottleneck: circulation?.serviceBottleneck,
+        footprintArea: members.length
+          ? occupiedArea([...members, ...members.flatMap(({ id }) => current.seats[id] ?? [])])
+          : undefined,
+        usableArea: space.area,
+      },
     };
-  }, [state, date, time, booking, proposals.length]);
+  }, [state, date, time, booking, searched, proposals.length]);
   const overlapReference = useMemo(() => assignmentImpacts(state, booking), [state, booking]);
   const proposalImpacts = useMemo(
     () => proposals.map((proposal) => assignmentImpacts(state, booking, proposal)),
@@ -403,20 +431,21 @@ export function AssemblyEditor({
   const baseCount = baseIds.reduce((sum, id) => sum + (seats[id]?.length ?? 0), 0);
   const addedSeats = count - baseCount;
   const changedSeats = baseCount - originalCount;
-  const { guestPassage, serviceAisle } = state.settings;
-  const referenceCirculation = useMemo(
-    () => reference && guestPassage && serviceAisle
-      ? assessCirculation(room, sourceTables, baseline, guestPassage, serviceAisle)
-      : undefined,
-    [reference, room, sourceTables, baseline, guestPassage, serviceAisle],
-  );
+  const referenceCirculation = reference ? currentLayout?.circulation : undefined;
   const circulation = draft?.circulation ?? referenceCirculation;
   const freeTableIds = reference || selectedDraft ? choices : suggestion?.comparison?.availableTableIds;
   const setupOperations = suggestion?.moved.length ? suggestion.operations : [];
   const stalePreview = dragPlacement !== null && dragPlacement !== checkedDrag;
-  const draftSummaries = useMemo(() => committedPreviews.map((entry, index) => entry
-    ? summarizeDraft(index === selectedProposal ? preview : entry, state, choices, booking.guests, index === selectedProposal && stalePreview)
-    : undefined), [committedPreviews, selectedProposal, preview, state, choices, booking.guests, stalePreview]);
+  const space = useMemo(() => reference
+    ? currentLayout?.space
+    : !stalePreview && (draft || suggestion) ? usableSpace(state, preview) : undefined,
+    [reference, currentLayout, stalePreview, draft, suggestion, state, preview]);
+  const draftSummaries = useMemo(() => committedPreviews.map((entry, index) => {
+    if (!entry) return undefined;
+    return index === selectedProposal
+      ? summarizeDraft(preview, state, choices, booking.guests, stalePreview, space?.area)
+      : summarizeDraft(entry, state, choices, booking.guests, false, usableSpace(state, entry).area);
+  }), [committedPreviews, selectedProposal, preview, state, choices, booking.guests, stalePreview, space]);
   const removedSeats = sourceTables.flatMap((table) =>
     (baseline[table.id] ?? []).filter((seat) =>
       !(seats[table.id] ?? []).some((current) => sameFootprint(seat, current)),
@@ -576,7 +605,6 @@ export function AssemblyEditor({
   const groupSeats = count;
   const canConfirm = !reference && !stale && draft && !draft.error && groupSeats >= booking.guests && !dragPlacement && !stalePreview;
   const minimum = circulation?.minimumWidth;
-  const bottleneck = circulation?.bottleneck;
   const heading = reference ? "Disposizione attuale" : splitRows.length ? "Tavolate separate"
     : layout.seed ? "Componi i tavoli" : "Scegli il tavolo di partenza";
   const setupDetails = setupOperations.length > 0 && (
@@ -606,7 +634,7 @@ export function AssemblyEditor({
             selected={selectedProposal}
             onSelect={selectProposal}
             draftSummaries={draftSummaries}
-            referenceSummary={referenceSummary}
+            referenceSummary={currentLayout?.summary}
             otherChanges={proposalImpacts.map((impacts) => ({
               total: impacts.length,
               changed: impacts.filter(({ movedIds, before, after }) => movedIds.length || before !== after).length,
@@ -641,6 +669,7 @@ export function AssemblyEditor({
               {room.elements.map((element) => (
                 <RoomFeature key={element.id} element={element} room={room} gridId="assembly-editor-grid" />
               ))}
+              {space?.zone && <LayoutSpace zone={space.zone} />}
               <g aria-hidden="true" className="assembly-routes">
                 {!stalePreview && circulation?.guestRoutes.filter((r) => (reference && !ids.length) || ids.includes(r.tableId)).map((r, i) => (
                   <polyline key={`${r.tableId}-${i}`} points={r.points.map(({x, y}) => `${x},${y}`).join(" ")} />
@@ -648,7 +677,6 @@ export function AssemblyEditor({
                 {!stalePreview && circulation?.serviceRoutes.filter((r) => (reference && !ids.length) || ids.includes(r.tableId)).map((r, i) => (
                   <polyline key={`${r.tableId}-${i}`} className="service" points={r.points.map(({x, y}) => `${x},${y}`).join(" ")} />
                 ))}
-                {!stalePreview && bottleneck && <circle cx={bottleneck.x} cy={bottleneck.y} r="18" />}
               </g>
               {tables.map((table) => {
                 const base = baseIds.includes(table.id);
@@ -705,6 +733,7 @@ export function AssemblyEditor({
                   y2={horizontal ? edge.side === "south" ? anchor.y + anchor.h : anchor.y : edge.to}
                 />
               )}
+              {!stalePreview && circulation && <PassageMarkers circulation={circulation} room={room} />}
             </svg>
             <div className="assembly-plan-legend">
               {splitRows.length ? splitRows.map((group, index) => (
@@ -720,8 +749,9 @@ export function AssemblyEditor({
                   <span><i className="assembly-key-removed" /> Ingombro precedente</span>
                 </>
               )}
-              {!!circulation?.guestRoutes.length && <span><i className="assembly-key-guest" /> Ospiti</span>}
-              {!!circulation?.serviceRoutes.length && <span><i className="assembly-key-service" /> Servizio</span>}
+              {!!circulation?.guestRoutes.length && <span><i className="assembly-key-guest" /> Percorso ospiti</span>}
+              {!!circulation?.serviceRoutes.length && <span><i className="assembly-key-service" /> Percorso di servizio</span>}
+              {space?.zone && <span><i className="assembly-key-space" /> Zona utilizzabile</span>}
             </div>
           </div>
           {reference && !splitRows.length && (
@@ -851,10 +881,28 @@ export function AssemblyEditor({
                 {nominal > count && <span><strong>{nominal - count}</strong> non utilizzabili</span>}
               </>
             )}
-            {!stalePreview && minimum !== undefined && Number.isFinite(minimum) && (
-              <span><strong>{Math.round(minimum)} cm</strong> passaggio minimo</span>
+            {!stalePreview && circulation?.guestBottleneck && (
+              <span>Ospiti <strong>{circulation.guestBottleneck.width} cm</strong> (min. {circulation.guestBottleneck.required} cm)</span>
             )}
+            {!stalePreview && circulation?.serviceBottleneck && (
+              <span>Servizio <strong>{circulation.serviceBottleneck.width} cm</strong> (min. {circulation.serviceBottleneck.required} cm)</span>
+            )}
+            {!stalePreview && !circulation?.guestBottleneck && !circulation?.serviceBottleneck &&
+              minimum !== undefined && Number.isFinite(minimum) && (
+                <span><strong>{Math.round(minimum)} cm</strong> passaggio minimo</span>
+              )}
+            {space && <span><strong>{areaFormat.format(space.area)} m²</strong> utilizzabili</span>}
           </div>
+          {space?.zone && (
+            <p className="assembly-hint">
+              La zona evidenziata misura {metres(space.zone.w)} × {metres(space.zone.h)} m e può accogliere un altro tavolo con sedute.
+            </p>
+          )}
+          {space?.reference && !space.zone && (
+            <p className="assembly-hint">
+              Nessuna zona verificata per un altro tavolo con sedute ({metres(space.reference.w)} × {metres(space.reference.h)} m).
+            </p>
+          )}
           {(availability.error || checkError) && (
             <p className="assembly-validation" role="alert">{availability.error || checkError}</p>
           )}

@@ -1,3 +1,5 @@
+import type { CirculationBottleneck } from "./circulation";
+
 export type Status =
   | "pending"
   | "confirmed"
@@ -211,6 +213,9 @@ export interface ProposalComparison {
   availableTables: number;
   availableTableIds?: string[];
   minimumPassage?: number;
+  guestBottleneck?: CirculationBottleneck;
+  serviceBottleneck?: CirculationBottleneck;
+  usableArea?: number;
   seatGroups?: Array<{ tableIds: string[]; capacity: number }>;
   footprintArea?: number;
   benefit?: string;
@@ -220,6 +225,7 @@ export interface ProposalSearch {
   fallback: Proposal;
   exhausted: boolean;
   missingShapes?: string[];
+  shapeDiagnostics?: Record<string, string>;
 }
 export const STATUS: Record<Status, string> = {
   pending: "Da assegnare",

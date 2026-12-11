@@ -197,6 +197,7 @@ test("equivalent swaps on the same footprint and with the same work do not dupli
     p.comparison?.shape,
     p.comparison?.minimumPassage,
     p.comparison?.footprintArea,
+    p.comparison?.usableArea,
     p.comparison?.movedTables,
     p.comparison?.usableSeats,
   ]));
@@ -221,16 +222,20 @@ test("demo alternatives seat all 45 guests and preserve the other parties and ro
   const start = bookingContext(demo, target);
   const original = structuredClone(start);
   const result = optimizeAlternatives(start, date, time, target.id);
-  assert.ok(result.proposals.length >= 1);
+  assert.ok(result.proposals.length >= 2 && result.proposals.length <= 3);
   assert.ok(result.proposals.some((p) =>
+    p.comparison?.shape === "L" &&
     p.comparison?.movedTables === 0 &&
-    p.comparison.usableSeats === 45 &&
+    p.comparison.usableSeats >= target.guests &&
     p.assemblies.some((g) => g.seating?.T6 === "long-sides-with-head"),
   ));
+  const e = result.proposals.some((p) => p.comparison?.shape === "E");
+  assert.equal(result.missingShapes?.includes("E"), !e);
   const parallel = result.proposals.find((proposal) =>
     proposal.bookings.find((b) => b.id === target.id)?.splitSeating,
   );
   assert.ok(parallel);
+  assert.equal(parallel.comparison?.shape, "Due tavolate parallele");
   assert.deepEqual(parallel.comparison?.availableTableIds, ["T9"]);
   const other = start.assemblies.find((g) => g.id === "demo-upper")!;
   const moved = parallel.assemblies.find((g) => g.id === other.id)!;

@@ -11,8 +11,10 @@ import type {
   Table,
 } from "./types";
 import { assessCirculation } from "./circulation";
+import { measureUsableSpace, occupiedArea } from "./usableSpace";
 import { bounds, configureSeating, validLayout } from "./geometry";
 import {
+  BANQUET_SHAPES,
   joinedSeatUpperBound,
   areParallelRows,
   planBanquetVariants,
@@ -914,7 +916,10 @@ function alternativeOptions(
       } : b),
     };
     if (validateBookings(next, -Infinity)) return false;
-    options.push({ state: next, assigned: [...initial.assigned, request.id], minimumPassage, shape,
+    const actualShape = shape ?? (targeted
+      ? arrangementShape(tables.filter((table) => ids.includes(table.id)))
+      : undefined);
+    options.push({ state: next, assigned: [...initial.assigned, request.id], minimumPassage, shape: actualShape,
       reflowBookingId: reflow ? request.id : undefined });
     return true;
   };
@@ -996,34 +1001,6 @@ function alternativeOptions(
       add(tables, s.assemblies, prepared.tableIds, routes?.minimumWidth);
     }
   }
-  const seen = new Set<string>();
-  const searchLimit = Math.min(deadline, Date.now() + (targeted ? 1500 : options.length ? 120 : 540));
-  const offer = (layout: JoinedLayout) => {
-    const members = layout.tables.filter((t) => layout.group.tableIds.includes(t.id));
-    const box = bounds(members);
-    const key = JSON.stringify([
-      [...layout.group.tableIds].sort(),
-      layout.shape,
-      Math.round(box.w * box.h),
-      layout.group.capacity,
-      layout.affected.length,
-      layout.minimumPassage,
-    ]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    add(layout.tables, layout.assemblies, layout.group.tableIds, layout.minimumPassage, layout.shape);
-    return seen.size >= (targeted ? 15 : 6);
-  };
-  planJoin(
-    s,
-    request,
-    movable,
-    movable,
-    (candidate) => validateBookings(candidate, -Infinity),
-    Infinity,
-    report,
-    { deadline: searchLimit, offer },
-  );
   const capacityHints = s.tables.filter((table) => movable.has(table.id)).map(joinedSeatUpperBound)
     .sort((a, b) => b - a);
   if (targeted && capacityHints.length >= 4 &&
@@ -1048,16 +1025,45 @@ function alternativeOptions(
       return add(variant.tables, variant.assemblies, ids, variant.minimumPassage,
         variant.shape, variant.groups.length === 2 ? true : undefined, true);
     };
+    const completed = options.filter((option) => option.shape && layoutIdentity(option.state) !== layoutIdentity(s))
+      .map((option) => option.shape!);
     const seed = demoParallelBanquet(work);
     const preferred = seed && seed.groups.every((group) => group.tableIds.every((id) => movable.has(id)))
-      ? verifyBanquetVariant(work, request, seed.tables, seed.groups, "Due tavolate parallele")
+      ? verifyBanquetVariant(work, request, seed.tables, seed.groups, BANQUET_SHAPES[2])
       : undefined;
-    const seeded = preferred && accept(preferred);
-    planBanquetVariants(work, request, movable, reflowMovable, deadline, accept,
-      seeded ? [preferred.shape] : []);
+    if (preferred && accept(preferred)) completed.push(preferred.shape);
+    planBanquetVariants(work, request, movable, reflowMovable, Math.min(deadline, Date.now() + 1700), accept, completed, report);
     report.searchedBanquet = true;
     report.exhausted = true;
   }
+  const seen = new Set<string>();
+  const searchLimit = Math.min(deadline, Date.now() + (targeted ? 1500 : options.length ? 120 : 540));
+  const offer = (layout: JoinedLayout) => {
+    const members = layout.tables.filter((t) => layout.group.tableIds.includes(t.id));
+    const box = bounds(members);
+    const key = JSON.stringify([
+      [...layout.group.tableIds].sort(),
+      layout.shape,
+      Math.round(box.w * box.h),
+      layout.group.capacity,
+      layout.affected.length,
+      layout.minimumPassage,
+    ]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    add(layout.tables, layout.assemblies, layout.group.tableIds, layout.minimumPassage, layout.shape);
+    return seen.size >= (targeted ? 15 : 6);
+  };
+  if (Date.now() < deadline) planJoin(
+    s,
+    request,
+    movable,
+    movable,
+    (candidate) => validateBookings(candidate, -Infinity),
+    Infinity,
+    report,
+    { deadline: searchLimit, offer },
+  );
   return options;
 }
 
@@ -1072,17 +1078,17 @@ function comparisonFor(
     .filter((b) => b.status !== "pending" && requests.some((request) => overlaps(request, b)))
     .flatMap((b) => bookingTableIds(s, b)));
   const availableTableIds = s.tables.filter((t) => !occupied.has(t.id)).map((t) => t.id);
-  const seats = configureSeating(s.tables, s.assemblies, roomOf(s), s.settings.clearance);
+  const room = roomOf(s);
+  const { clearance, guestPassage, serviceAisle } = s.settings;
+  const seats = configureSeating(s.tables, s.assemblies, room, clearance);
   const resources = placed.map((b) => bookingTableIds(s, b));
-  const unique = new Map(resources.map((ids) => [JSON.stringify([...ids].sort()), ids]));
-  const footprintArea = [...unique.values()].reduce((area, ids) => {
-    const members = s.tables.filter((t) => ids.includes(t.id));
-    const rects = [...members, ...members.flatMap((t) => seats[t.id] ?? [])];
-    if (!rects.length) return area;
-    const w = Math.max(...rects.map((t) => t.x + t.w)) - Math.min(...rects.map((t) => t.x));
-    const h = Math.max(...rects.map((t) => t.y + t.h)) - Math.min(...rects.map((t) => t.y));
-    return area + w * h;
-  }, 0);
+  const used = new Set(resources.flat());
+  const members = s.tables.filter((table) => used.has(table.id));
+  const footprintArea = occupiedArea([...members, ...members.flatMap((table) => seats[table.id] ?? [])]);
+  const space = measureUsableSpace(room, s.tables, seats, clearance, guestPassage, serviceAisle);
+  const circulation = guestPassage && serviceAisle
+    ? assessCirculation(room, s.tables, seats, guestPassage, serviceAisle)
+    : undefined;
   return {
     shape: placed.length === 1
       ? arrangement.shape ?? arrangementShape(s.tables.filter((t) => resources[0].includes(t.id)))
@@ -1092,11 +1098,14 @@ function comparisonFor(
     movedTables: moved.length,
     availableTables: availableTableIds.length,
     availableTableIds,
-    minimumPassage: arrangement.minimumPassage,
+    minimumPassage: circulation && !circulation.error ? circulation.minimumWidth : arrangement.minimumPassage,
+    guestBottleneck: circulation?.guestBottleneck,
+    serviceBottleneck: circulation?.serviceBottleneck,
+    usableArea: space.area,
     seatGroups: placed.length === 1 && placed[0].splitSeating
       ? splitAssignmentRows(s.assemblies, placed[0].tables)?.map(({ tableIds, capacity }) => ({ tableIds, capacity }))
       : undefined,
-    footprintArea: footprintArea / 10000,
+    footprintArea,
   };
 }
 
@@ -1252,40 +1261,52 @@ export function optimizeAlternatives(
     const assigned = assignmentIdentity(s, proposal.assigned);
     const sameFootprint = JSON.stringify([
       assigned, physicalIdentity(s), c.usableSeats, c.availableTableIds,
-      c.minimumPassage, c.footprintArea,
+      c.minimumPassage, c.usableArea, c.footprintArea,
     ]);
     const signature = JSON.stringify([
       assigned,
       c.shape, c.usableSeats, c.movedTables, c.availableTableIds,
-      c.minimumPassage, c.footprintArea,
+      c.minimumPassage, c.usableArea, c.footprintArea,
     ]);
     if (outcomes.has(signature) || footprints.has(sameFootprint)) return false;
     outcomes.add(signature);
     footprints.add(sameFootprint);
     return true;
   }).map(({ proposal }) => proposal);
+  const preferSpace = (a: Proposal, b: Proposal) =>
+    (b.comparison!.usableArea ?? 0) - (a.comparison!.usableArea ?? 0);
   const compare = (a: Proposal, b: Proposal) => b.assigned.length - a.assigned.length ||
     (b.comparison!.minimumPassage ?? 0) - (a.comparison!.minimumPassage ?? 0) ||
     a.comparison!.movedTables - b.comparison!.movedTables ||
+    preferSpace(a, b) ||
     a.comparison!.footprintArea! - b.comparison!.footprintArea! ||
     b.comparison!.availableTables - a.comparison!.availableTables;
   distinct.sort(compare);
-  const proposals = distinct.slice(0, 1);
-  if (targeted && distinct.some((proposal) => proposal.reflowBookingId)) {
-    for (const proposal of distinct) {
-      if (!proposals.some((chosen) => chosen.comparison?.shape === proposal.comparison?.shape))
-        proposals.push(proposal);
+  const banquetReport = targetBookingId ? reports.get(targetBookingId) : undefined;
+  const banquet = banquetReport?.searchedBanquet;
+  const proposals: Proposal[] = [];
+  if (banquet) {
+    for (const shape of BANQUET_SHAPES) {
+      const variant = distinct.find((proposal) => proposal.comparison?.shape === shape);
+      if (variant) proposals.push(variant);
     }
-  }
-  for (const objective of [
-    (p: Proposal) => p.comparison!.movedTables,
-    (p: Proposal) => p.comparison!.footprintArea!,
-    (p: Proposal) => -p.comparison!.availableTables,
-  ]) {
-    if (proposals.length >= 3) break;
-    const alternate = distinct.filter((p) => !proposals.includes(p))
-      .sort((a, b) => b.assigned.length - a.assigned.length || objective(a) - objective(b) || compare(a, b))[0];
-    if (alternate) proposals.push(alternate);
+    for (const variant of distinct) {
+      if (proposals.length >= 3) break;
+      if (!proposals.some((chosen) => chosen.comparison?.shape === variant.comparison?.shape))
+        proposals.push(variant);
+    }
+  } else {
+    proposals.push(...distinct.slice(0, 1));
+    for (const objective of [
+      (p: Proposal) => p.comparison!.movedTables,
+      (p: Proposal) => -(p.comparison!.usableArea ?? 0),
+      (p: Proposal) => -p.comparison!.availableTables,
+    ]) {
+      if (proposals.length >= 3) break;
+      const alternate = distinct.filter((p) => !proposals.includes(p))
+        .sort((a, b) => b.assigned.length - a.assigned.length || objective(a) - objective(b) || compare(a, b))[0];
+      if (alternate) proposals.push(alternate);
+    }
   }
   proposals.sort(compare);
   proposals.forEach((p, index) => {
@@ -1301,20 +1322,24 @@ export function optimizeAlternatives(
         ? "Passaggio più ampio"
         : compared.some((other) => c.movedTables < other.comparison!.movedTables)
           ? "Meno tavoli da spostare"
-          : compared.some((other) => c.footprintArea! < other.comparison!.footprintArea!)
-            ? "Ingombro più contenuto"
+          : compared.some((other) => preferSpace(p, other) < 0)
+            ? "Più spazio utilizzabile"
             : compared.some((other) => c.availableTables > other.comparison!.availableTables)
               ? "Più tavoli disponibili"
               : seatingChanged ? "Sedute adattate al gruppo"
               : index === 0 ? "Disposizione verificata" : "Assegnazione diversa";
   });
+  const missingShapes = BANQUET_SHAPES.filter((shape) =>
+    !proposals.some((proposal) => proposal.comparison?.shape === shape));
+  const notes = banquetReport?.shapeDiagnostics ?? {};
   return {
     proposals: proposals.map((proposal) => structuredClone(proposal)),
     fallback: asProposal({ state: base, assigned: [] }, true),
     exhausted,
-    ...(targetBookingId && reports.get(targetBookingId)?.searchedBanquet ? {
-      missingShapes: ["E", "Due tavolate parallele"].filter((shape) =>
-        !proposals.some((proposal) => proposal.comparison?.shape === shape)),
+    ...(banquet ? {
+      missingShapes,
+      shapeDiagnostics: Object.fromEntries(missingShapes.flatMap((shape) =>
+        notes[shape] ? [[shape, notes[shape]]] : [])),
     } : {}),
   };
 }

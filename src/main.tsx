@@ -48,7 +48,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { AppState, Booking, Proposal, ProposalSearch, Status, Table, Zone } from "./types";
+import type { AppState, Booking, Proposal, ProposalSearch, Rect, Status, Table, Zone } from "./types";
 import { STATUS, ZONES } from "./types";
 import {
   activeAt,
@@ -78,9 +78,10 @@ import {
 } from "./engine";
 import { bounds, configureSeating, envelope, intersects, validLayout } from "./geometry";
 import { assessCirculation, type CirculationAssessment } from "./circulation";
+import { measureUsableSpace, occupiedArea } from "./usableSpace";
 import { metres, roomArea, roomOf } from "./room";
 import { RoomEditor } from "./RoomEditor";
-import { RoomFeature, RoomSurface } from "./RoomDrawing";
+import { LayoutSpace, PassageMarkers, RoomFeature, RoomSurface } from "./RoomDrawing";
 import { createDemo } from "./data";
 import { type ArchiveRepository, backupText, downloadText } from "./storage";
 import { SessionGate, ArchiveBoot, BackupPanel } from "./ArchiveUI";
@@ -476,21 +477,20 @@ function App({
       : state;
   }, [state, proposal, approved]);
   const preview = approved ?? proposal;
-  const previewCirculation = useMemo(() => {
-    if ((!preview && !comparison?.search.proposals.length) ||
-        !state.settings.guestPassage || !state.settings.serviceAisle)
-      return undefined;
+  const { circulation: previewCirculation, space: previewSpace } = useMemo(() => {
+    if (!preview && !comparison?.search.proposals.length) return {};
     const room = roomOf(state);
     const tables = preview?.tables ?? state.tables;
     const assemblies = preview?.assemblies ?? state.assemblies;
-    return assessCirculation(
-      room,
-      tables,
-      configureSeating(tables, assemblies, room, state.settings.clearance),
-      state.settings.guestPassage,
-      state.settings.serviceAisle,
-    );
-  }, [preview, comparison, state]);
+    const { clearance, guestPassage, serviceAisle } = state.settings;
+    const seats = configureSeating(tables, assemblies, room, clearance);
+    return {
+      circulation: guestPassage && serviceAisle
+        ? assessCirculation(room, tables, seats, guestPassage, serviceAisle)
+        : undefined,
+      space: measureUsableSpace(room, tables, seats, clearance, guestPassage, serviceAisle),
+    };
+  }, [preview, comparison?.search.proposals.length, state]);
   const availability = roomAvailability(layoutState, date, time);
   const available = availability.freeTables;
   const selectedTable = layoutState.tables.find((t) => t.id === selected);
@@ -671,14 +671,14 @@ function App({
       if (draft) {
         const { guestPassage, serviceAisle, clearance } = state.settings;
         const room = roomOf(state);
+        const seats = configureSeating(next.tables, next.assemblies, room, clearance);
         const circulation = guestPassage && serviceAisle
-          ? assessCirculation(
-              room, next.tables,
-              configureSeating(next.tables, next.assemblies, room, clearance),
-              guestPassage, serviceAisle,
-            )
+          ? assessCirculation(room, next.tables, seats, guestPassage, serviceAisle)
           : undefined;
         if (circulation?.error) throw Error(circulation.error);
+        const assignedIds = new Set(next.bookings.filter((booking) => draft.assigned.includes(booking.id))
+          .flatMap((booking) => bookingTableIds(next, booking)));
+        const assignedTables = next.tables.filter((table) => assignedIds.has(table.id));
         const prefix = `Posizione manuale ${label}:`,
           box = bounds(next.tables.filter((t) => members.includes(t.id)));
         const moved = [...new Set([...draft.moved, ...members])];
@@ -695,6 +695,10 @@ function App({
             ...draft.comparison,
             movedTables: relocated.length,
             minimumPassage: circulation?.minimumWidth,
+            guestBottleneck: circulation?.guestBottleneck,
+            serviceBottleneck: circulation?.serviceBottleneck,
+            usableArea: measureUsableSpace(room, next.tables, seats, clearance, guestPassage, serviceAisle).area,
+            footprintArea: occupiedArea([...assignedTables, ...assignedTables.flatMap(({ id }) => seats[id] ?? [])]),
           },
           operations: [
             ...draft.operations.filter((op) => !op.startsWith(prefix)),
@@ -1078,6 +1082,7 @@ function App({
                     onMove={move}
                     moved={preview?.moved ?? []}
                     circulation={previewCirculation}
+                    usableZone={previewSpace?.zone}
                     availableIds={preview?.comparison?.availableTableIds}
                     notify={notify}
                   />
@@ -1096,6 +1101,11 @@ function App({
                     )}
                     {!!previewCirculation?.serviceRoutes.length && (
                       <span className="proposal-map-key service-route"><i /> Percorsi personale</span>
+                    )}
+                    {previewSpace?.reference && (
+                      <span>{previewSpace.zone
+                        ? `Zona per un altro tavolo · ${metres(previewSpace.zone.w)} × ${metres(previewSpace.zone.h)} m`
+                        : `Nessuna zona verificata per un tavolo con sedute (${metres(previewSpace.reference.w)} × ${metres(previewSpace.reference.h)} m)`}</span>
                     )}
                     <span className="scale-label">1 casella = 25 cm</span>
                     {selectedTable && (
@@ -1963,6 +1973,7 @@ function FloorPlan({
   onMove,
   moved,
   circulation,
+  usableZone,
   availableIds,
   notify,
 }: {
@@ -1980,6 +1991,7 @@ function FloorPlan({
   onMove: (id: string, x: number, y: number) => void;
   moved: string[];
   circulation?: CirculationAssessment;
+  usableZone?: Rect;
   availableIds?: string[];
   notify: (m: string) => void;
 }) {
@@ -2235,6 +2247,7 @@ function FloorPlan({
             />
           ))}
         </g>{" "}
+        {!drag && usableZone && <LayoutSpace zone={usableZone} />}
         {!drag && circulation && (
           <g className="proposal-map-routes" aria-hidden="true" pointerEvents="none">
             {circulation.guestRoutes.map((route, index) => (
@@ -2469,6 +2482,7 @@ function FloorPlan({
             </g>
           );
         })}
+        {!drag && circulation && <PassageMarkers circulation={circulation} room={room} />}
       </svg>
       <div className="floor-controls">
         <button

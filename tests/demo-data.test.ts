@@ -18,10 +18,9 @@ test("the demo uses only the nine rectangles for the large booking, leaving thre
   ]);
   const column = plan.elements.find((element) => element.kind === "column")!;
   assert.deepEqual([column.x + column.w / 2, column.y + column.h / 2], [400, 500]);
-  const wardrobe = plan.elements.find((element) => element.kind === "fixed")!;
   const aisle = plan.elements.find((element) => element.kind === "passage")!;
-  assert.equal(wardrobe.x + wardrobe.w, plan.w);
-  assert.deepEqual([aisle.y, aisle.h, aisle.w, aisle.x + aisle.w], [0, 1000, 90, wardrobe.x]);
+  assert.ok(!plan.elements.some((element) => element.id === "wardrobe"));
+  assert.deepEqual([aisle.y, aisle.h, aisle.w, aisle.x + aisle.w], [0, 1000, 90, plan.w]);
   assert.equal(tables.length, 19);
   assert.equal(tables.filter((table) => table.seatProfile === "rectangle6" && Math.max(table.w, table.h) === 132 && Math.min(table.w, table.h) === 66).length, 9);
   assert.equal(tables.filter((table) => table.seatProfile === "square4" && table.w === 66 && table.h === 66).length, 10);
@@ -43,6 +42,21 @@ test("the demo uses only the nine rectangles for the large booking, leaving thre
   assert.ok([...tables, ...Object.values(seats).flat()].every((rect) => !intersects(rect, aisle)));
   assert.equal(validLayout(tables, assemblies, settings.clearance, plan), null);
   assert.equal(assessCirculation(plan, tables, seats, settings.guestPassage!, settings.serviceAisle!).error, null);
+});
+
+test("the original demo room moves its corridor on load without rewriting a customized room", () => {
+  const demo = createDemo(date);
+  const room = demo.room!;
+  const corridor = room.elements.find(({ id }) => id === "right-passage")!;
+  corridor.x = 560;
+  corridor.label = "Passaggio lato armadio";
+  room.elements.push({ id: "wardrobe", kind: "fixed", label: "Armadio", x: 650, y: 400, w: 50, h: 200 });
+  const restored = parseBackup(backupText(demo)).payload;
+  assert.deepEqual(restored.room, createDemo(date).room);
+  const positions = (state: typeof demo) => state.tables.map(({ id, x, y, w, h, rotation }) => ({ id, x, y, w, h, rotation }));
+  assert.deepEqual(positions(restored), positions(demo));
+  corridor.label = "Corridoio personalizzato";
+  assert.deepEqual(parseBackup(backupText(demo)).payload.room, room);
 });
 
 test("the saved demo can assign its pending booking after loading", () => {

@@ -1,7 +1,7 @@
 import { restaurantConfig } from "./restaurant.config";
 import type { AppState, Assembly, Booking, RoomPlan, Table } from "./types";
-import { localDate } from "./engine";
-import { chooseAssemblySeating, configureSeating } from "./geometry";
+import { localDate, validateOperationalCirculation, validateSavedLayouts } from "./engine";
+import { chooseAssemblySeating, configureSeating, validLayout } from "./geometry";
 
 const tableModule = 66;
 const clearance = 25;
@@ -18,8 +18,7 @@ const demoRoom: RoomPlan = {
     { id: "north-door", kind: "door", label: "Porta superiore", side: "north", x: 595, y: 0, w: 100, h: 25, accessDepth: 100 },
     { id: "entry", kind: "door", label: "Ingresso", side: "south", x: 595, y: 975, w: 100, h: 25, accessDepth: 100 },
     { id: "column", kind: "column", label: "Colonna", x: 380, y: 480, w: 40, h: 40 },
-    { id: "wardrobe", kind: "fixed", label: "Armadio", x: 650, y: 400, w: 50, h: 200 },
-    { id: "right-passage", kind: "passage", label: "Passaggio lato armadio", x: 560, y: 0, w: 90, h: 1000 },
+    { id: "right-passage", kind: "passage", label: "Passaggio lato destro", x: 610, y: 0, w: 90, h: 1000 },
     { id: "banquet-turn", kind: "freezone", label: "Manovra", x: banquetX + shortSide, y: banquetY + shortSide, w: 48, h: 52 },
   ],
 };
@@ -41,6 +40,26 @@ function demoTable(number: number, x: number, y: number, vertical = false): Tabl
     seatProfile,
     specification: { seatProfile },
   };
+}
+
+export function migrateDemoRoom(state: AppState): AppState {
+  const { room } = state;
+  if (!room || room.w !== demoRoom.w || room.h !== demoRoom.h) return state;
+  const oldElements: RoomPlan["elements"] = [
+    ...demoRoom.elements.map((element) => element.id === "right-passage"
+      ? { ...element, label: "Passaggio lato armadio", x: 560 }
+      : element),
+    { id: "wardrobe", kind: "fixed", label: "Armadio", x: 650, y: 400, w: 50, h: 200 },
+  ];
+  if (room.elements.length !== oldElements.length || !oldElements.every((expected) => {
+    const element = room.elements.find(({ id }) => id === expected.id);
+    return element && Object.keys(expected).length === Object.keys(element).length &&
+      Object.entries(expected).every(([key, value]) => element[key as keyof typeof element] === value);
+  })) return state;
+  const next = { ...state, room: structuredClone(demoRoom), revision: state.revision + 1 };
+  if (validLayout(next.tables, next.assemblies, next.settings.clearance, next.room) ||
+      validateOperationalCirculation(next) || validateSavedLayouts(next)) return state;
+  return next;
 }
 
 export function createDemo(date = localDate()): AppState {

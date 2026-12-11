@@ -9,19 +9,41 @@ export type ProposalDraftSummary = {
   comparison: ProposalComparison;
 };
 
-type ReferenceSummary = Pick<ProposalComparison, "shape" | "usableSeats" | "seatGroups">;
+type LayoutMetrics = Pick<ProposalComparison,
+  "minimumPassage" | "guestBottleneck" | "serviceBottleneck" | "footprintArea" | "usableArea">;
+type ReferenceSummary = Pick<ProposalComparison, "shape" | "usableSeats" | "seatGroups"> & LayoutMetrics;
+
+function LayoutMetrics({ metrics }: { metrics: LayoutMetrics }) {
+  const { guestBottleneck, serviceBottleneck, minimumPassage, footprintArea, usableArea } = metrics;
+  return (
+    <>
+      {guestBottleneck && <span>Passaggio ospiti {number.format(guestBottleneck.width)} cm</span>}
+      {serviceBottleneck && <span>Corsia di servizio {number.format(serviceBottleneck.width)} cm</span>}
+      {!guestBottleneck && !serviceBottleneck && minimumPassage != null && (
+        <span>Passaggio minimo {number.format(minimumPassage)} cm</span>
+      )}
+      {footprintArea != null && <span>Tavoli e sedute {number.format(footprintArea)} m²</span>}
+      {usableArea != null && <span>Spazio utilizzabile {number.format(usableArea)} m²</span>}
+    </>
+  );
+}
 
 export function partialProposalMessage({
   proposals,
   exhausted,
   missingShapes,
-}: Pick<ProposalSearch, "proposals" | "exhausted" | "missingShapes">): string | undefined {
+  shapeDiagnostics,
+}: Pick<ProposalSearch, "proposals" | "exhausted" | "missingShapes" | "shapeDiagnostics">): string | undefined {
   const count = proposals.length;
   const search = exhausted && (count
     ? `${count} ${count === 1 ? "proposta verificata" : "proposte verificate"} · ricerca parziale.`
     : "Nessuna disposizione verificata prima del limite di ricerca.");
   const families = !!missingShapes?.length && `Nessuna variante verificata per ${missingShapes.map((shape) => `«${shape}»`).join(", ")}.`;
-  return [search, families].filter(Boolean).join(" ") || undefined;
+  const notes = missingShapes?.flatMap((shape) => {
+    const note = shapeDiagnostics?.[shape];
+    return note ? [`«${shape}» · ${note}`] : [];
+  }) ?? [];
+  return [search, families, ...notes].filter(Boolean).join(" ") || undefined;
 }
 
 export function ProposalChoices({
@@ -108,8 +130,9 @@ export function ProposalChoices({
               <span className="proposal-choice-title">{title}</span>
               {!proposal && referenceSummary && (
                 <span className="proposal-choice-details" id={`${heading}-details-${index}`}>
-                  <span>{referenceSummary.shape} · {referenceSummary.usableSeats} posti</span>
+                  {referenceSummary.shape && <span>{referenceSummary.shape} · {referenceSummary.usableSeats} posti</span>}
                   {!!seatGroups?.length && <span>{seatGroups.map(({ capacity }) => capacity).join(" + ")} posti</span>}
+                  <LayoutMetrics metrics={referenceSummary} />
                 </span>
               )}
               {proposal && (
@@ -136,8 +159,7 @@ export function ProposalChoices({
                     <>
                       <span>{metrics.usableSeats} posti per {metrics.guests} ospiti</span>
                       <span>{metrics.movedTables} da spostare · {metrics.availableTables} tavoli liberi</span>
-                      {metrics.minimumPassage != null && <span>Passaggio minimo {number.format(metrics.minimumPassage)} cm</span>}
-                      {metrics.footprintArea != null && <span>Ingombro {number.format(metrics.footprintArea)} m²</span>}
+                      <LayoutMetrics metrics={metrics} />
                     </>
                   )}
                   {!!changes?.total && (

@@ -17,6 +17,10 @@ export interface CirculationRoute {
   distance: number;
 }
 
+export interface CirculationBottleneck extends Aisle {
+  required: number;
+}
+
 export interface CirculationAssessment {
   error: string | null;
   minimumWidth: number;
@@ -24,7 +28,9 @@ export interface CirculationAssessment {
   serviceDistance: number;
   guestRoutes: CirculationRoute[];
   serviceRoutes: CirculationRoute[];
-  bottleneck?: Aisle & { required: number };
+  bottleneck?: CirculationBottleneck;
+  guestBottleneck?: CirculationBottleneck;
+  serviceBottleneck?: CirculationBottleneck;
 }
 
 const epsilon = 0.0001;
@@ -268,6 +274,7 @@ export function assessCirculation(
   seatsByTable: Readonly<Record<string, readonly Rect[]>>,
   guestPassage: number,
   serviceAisle: number,
+  options?: { validateOnly?: boolean },
 ): CirculationAssessment {
   const empty = { error: null, minimumWidth: 0, margin: 0, serviceDistance: 0, guestRoutes: [], serviceRoutes: [] };
   if (!Number.isFinite(guestPassage) || !Number.isFinite(serviceAisle) || Math.min(guestPassage, serviceAisle) <= 0)
@@ -357,6 +364,13 @@ export function assessCirculation(
     };
   };
   const guest = check(guestPassage, false);
+  if (options?.validateOnly) {
+    const service = check(serviceAisle, true);
+    return guest.blocked || service.blocked || guest.entryBlocked || service.entryBlocked ||
+      (aisle !== undefined && aisle.width + epsilon < serviceAisle)
+      ? { ...empty, error: "Passaggi insufficienti per questa disposizione." }
+      : empty;
+  }
   if (guest.blocked) return blockedPassage(guestPassage, false, guest.blocked);
   if (aisle && aisle.width + epsilon < serviceAisle) {
     const width = Math.floor(aisle.width + epsilon);
@@ -374,6 +388,31 @@ export function assessCirculation(
   const maxService = measure(true, serviceAisle, Math.floor(Math.min(aisle?.width ?? Infinity, room.w, room.h)));
   const guestRoutes = check(maxGuest, false, true).routes;
   const serviceRoutes = check(maxService, true, true).routes;
+  const limitingPoint = (width: number, serving: boolean, routes: CirculationRoute[]) => {
+    if (serving && aisle && aisle.width < width + 1) return aisle;
+    const wider = check(width + 1, serving);
+    const seat = wider.blocked;
+    const target = seat && behind(seat, width / 2);
+    const route = seat && target && routes.find((candidate) => {
+      const end = candidate.points.at(-1);
+      return candidate.tableId === seat.tableId &&
+        (serving || (end?.x === target.x && end.y === target.y));
+    });
+    const start = (route || routes[0])?.points[0];
+    if (!serving && start) {
+      const limitingDoor = doors.find((door) => {
+        if (doorWidth(door) < width || doorWidth(door) >= width + 1) return false;
+        return doorEntries(door, room, width, obstacles).some((entry) =>
+          entry.x === start.x && entry.y === start.y,
+        );
+      });
+      if (limitingDoor) return doorEntry(limitingDoor, room, 0);
+    }
+    const pinch = route && seat && routeBottleneck(route.points, seat, obstacles);
+    return pinch && pinch.width < width + 1 ? pinch : seat?.rear;
+  };
+  const guestPoint = limitingPoint(maxGuest, false, guestRoutes);
+  const servicePoint = limitingPoint(maxService, true, serviceRoutes);
   return {
     error: null,
     minimumWidth: Math.min(maxGuest, maxService),
@@ -381,5 +420,7 @@ export function assessCirculation(
     serviceDistance: serviceRoutes.reduce((sum, route) => sum + route.distance, 0),
     guestRoutes,
     serviceRoutes,
+    guestBottleneck: guestPoint && { x: guestPoint.x, y: guestPoint.y, width: maxGuest, required: guestPassage },
+    serviceBottleneck: servicePoint && { x: servicePoint.x, y: servicePoint.y, width: maxService, required: serviceAisle },
   };
 }

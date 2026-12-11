@@ -36,6 +36,7 @@ test("circulation uses occupied chair backs for the width between facing rows", 
   assert.equal(exact.margin, 0);
   assert.equal(exact.guestRoutes.length, 2);
   assert.equal(exact.serviceRoutes.length, 2);
+  assert.deepEqual(exact.serviceBottleneck, { x: 300, y: 290, width: 100, required: 100 });
   const wider = run(20);
   assert.equal(wider.error, null);
   assert.equal(wider.minimumWidth, 120);
@@ -77,6 +78,7 @@ test("a wide pocket is inaccessible through a mouth one centimetre too narrow", 
   assert.equal(exact.error, null);
   assert.equal(exact.minimumWidth, 90);
   assert.ok(exact.guestRoutes[0].points.some(({ x }) => x === 350));
+  assert.deepEqual(exact.guestBottleneck, { x: 350, y: 425, width: 90, required: 90 });
   assert.match(result(89).error ?? "", /89 cm.*90 cm/);
 });
 

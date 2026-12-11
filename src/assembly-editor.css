@@ -232,12 +232,6 @@
   stroke-dasharray: 2 4;
 }
 
-.assembly-routes circle {
-  fill: #ffebe8;
-  stroke: #a53d2a;
-  stroke-width: 3;
-}
-
 .assembly-contact {
   stroke: #1f654e;
   stroke-width: 4;
@@ -281,6 +275,10 @@
 .assembly-plan-legend .assembly-key-removed { border: 1px dashed #a53d2a; }
 .assembly-key-guest { background: var(--assembly-guest); }
 .assembly-key-service { background: var(--assembly-service); }
+.assembly-plan-legend .assembly-key-space {
+  border-color: #527b9c;
+  background: repeating-linear-gradient(45deg, #dbeaf3 0 3px, #7295b1 3px 4px);
+}
 
 .assembly-editor-controls {
   min-width: 0;

@@ -1,4 +1,6 @@
-import type { RoomElement, RoomPlan } from "./types";
+import { useId } from "react";
+import type { CirculationAssessment } from "./circulation";
+import type { Rect, RoomElement, RoomPlan } from "./types";
 import { doorAccess, isOpening, metres } from "./room";
 
 export function RoomSurface({
@@ -192,6 +194,75 @@ export function RoomFeature({
           {e.label.toUpperCase()}
         </text>
       )}
+    </g>
+  );
+}
+
+export function LayoutSpace({ zone }: { zone: Rect }) {
+  const hatch = useId();
+  return (
+    <g className="layout-usable-space" aria-hidden="true" pointerEvents="none">
+      <defs>
+        <pattern id={hatch} width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line y2="12" stroke="#527b9c" strokeOpacity=".44" strokeWidth="2" />
+        </pattern>
+      </defs>
+      <rect x={zone.x} y={zone.y} width={zone.w} height={zone.h} fill="#dbeaf3" fillOpacity=".76" />
+      <rect
+        x={zone.x} y={zone.y} width={zone.w} height={zone.h}
+        fill={`url(#${hatch})`} stroke="#527b9c" strokeDasharray="4 3" vectorEffect="non-scaling-stroke"
+      />
+    </g>
+  );
+}
+
+export function PassageMarkers({
+  circulation,
+  room,
+}: {
+  circulation: CirculationAssessment;
+  room: RoomPlan;
+}) {
+  const { guestBottleneck, serviceBottleneck, bottleneck } = circulation;
+  const markers = [
+    { point: guestBottleneck, name: "Ospiti", color: "#176f65" },
+    { point: serviceBottleneck, name: "Servizio", color: "#835719" },
+    ...(!guestBottleneck && !serviceBottleneck ? [{ point: bottleneck, name: "Passaggio", color: "#a53d2a" }] : []),
+  ].flatMap(({ point, ...marker }) => point ? [{ ...marker, point }] : []);
+  if (!markers.length) return null;
+  const [first, second] = markers;
+  let labelRows: number[] | undefined;
+  if (second && Math.abs(first.point.x - second.point.x) < 190 &&
+      Math.abs(first.point.y - second.point.y) < 70) {
+    const top = Math.min(first.point.y, second.point.y);
+    const bottom = Math.max(first.point.y, second.point.y);
+    labelRows = top >= 55 ? [top - 35, bottom + 35] : [bottom + 35, bottom + 68];
+  }
+  return (
+    <g
+      className="layout-passage-markers"
+      pointerEvents="none"
+      role="img"
+      aria-label={markers.map(({ name, point }) =>
+        `${name}, passaggio di ${point.width} centimetri, richiesti ${point.required}`,
+      ).join(". ")}
+    >
+      {markers.map(({ point, name, color }, i) => {
+        const label = `${name} ${point.width} cm`;
+        const width = label.length * 13 + 18;
+        const x = Math.min(room.w - width / 2, Math.max(width / 2, point.x));
+        const y = labelRows?.[i] ?? point.y + (point.y < 55 ? 35 : -35);
+        return (
+          <g key={name}>
+            <path d={`M${point.x},${point.y} L${x},${y}`} fill="none" stroke={color} vectorEffect="non-scaling-stroke" />
+            <circle cx={point.x} cy={point.y} r="7" fill="#fff" stroke={color} strokeWidth="3" vectorEffect="non-scaling-stroke" />
+            <rect x={x - width / 2} y={y - 14} width={width} height="28" rx="8" fill="#fff" stroke={color} vectorEffect="non-scaling-stroke" />
+            <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fill={color} fontSize="22" fontWeight="650">
+              {label}
+            </text>
+          </g>
+        );
+      })}
     </g>
   );
 }

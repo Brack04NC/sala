@@ -33,6 +33,7 @@ export interface BanquetVariant {
   shape: string;
   minimumPassage?: number;
 }
+export const BANQUET_SHAPES = ["E", "L", "Due tavolate parallele"] as const;
 
 export function verifyBanquetVariant(
   state: AppState,
@@ -77,6 +78,7 @@ interface SearchBudget {
 export interface JoinSearchReport {
   exhausted: boolean;
   searchedBanquet?: boolean;
+  shapeDiagnostics?: Record<string, string>;
   circulationError?: string;
   configurationError?: string;
 }
@@ -372,24 +374,29 @@ function leg(tables: Table[], anchor: Table, right: boolean): Table[] {
   });
 }
 
-function threeBranches(order: Table[], spineLength: number, shortMiddle: boolean) {
+function threeBranches(
+  order: Table[],
+  spineLength: number,
+  armLengths: readonly number[],
+  spread = 0,
+  middleOffset = 0,
+) {
   const spine = row(order.slice(0, spineLength), false);
   const span = bounds(spine).w;
-  const remaining = order.length - spineLength;
-  const middle = Math.max(1, Math.floor(remaining / (shortMiddle ? 5 : 3)));
-  const first = Math.ceil((remaining - middle) / 2);
-  const arms = [
-    order.slice(spineLength, spineLength + first),
-    order.slice(spineLength + first, spineLength + first + middle),
-    order.slice(spineLength + first + middle),
-  ].map((arm) => arm.map((table) => alongAxis(table, true)));
+  let start = spineLength;
+  const arms = armLengths.map((length) => {
+    const arm = order.slice(start, start + length).map((table) => alongAxis(table, true));
+    start += length;
+    return arm;
+  });
   const widths = arms.map((arm) => Math.max(...arm.map((table) => table.w)));
-  const gap = (span - widths.reduce((total, width) => total + width, 0)) / 2;
+  const overhang = Math.min(widths[0], widths[2]) * spread;
+  const gap = (span + 2 * overhang - widths.reduce((total, width) => total + width, 0)) / 2;
   if (gap <= 0) return null;
-  let left = 0;
+  let left = -overhang;
   const branches = arms.flatMap((arm, index) => {
     const width = widths[index];
-    const center = left + width / 2;
+    const center = left + width / 2 + (index === 1 ? gap * middleOffset : 0);
     left += width + gap;
     const first = arm[0];
     const at = center - first.w / 2;
@@ -405,7 +412,8 @@ function threeBranches(order: Table[], spineLength: number, shortMiddle: boolean
   return [...spine, ...branches];
 }
 
-function* joinShapes(order: Table[], vertical: boolean, variants: boolean) {
+function* joinShapes(order: Table[], vertical: boolean, variants: boolean, focus?: string) {
+  if (focus === "E" && order.length < 6) return;
   yield { label: "Linea", tables: row(order, vertical) };
   if (order.length < 3) return;
   const offer = (label: string, shape: Table[]) => {
@@ -423,10 +431,13 @@ function* joinShapes(order: Table[], vertical: boolean, variants: boolean) {
   ])) yield offer("Blocco", blockShape(order, columns));
 
   const legLength = Math.max(1, Math.floor(order.length / 3));
-  const l = row(order.slice(0, -legLength), false);
-  const elbow = [...l, ...leg(order.slice(-legLength), l[0], false)];
-  yield offer("L", elbow);
-  if (variants) yield offer("L", mirror(elbow));
+  for (const length of focus === "L" ? new Set([legLength, legLength - 1, legLength + 1]) : [legLength]) {
+    if (length < 1 || length >= order.length) continue;
+    const l = row(order.slice(0, -length), false);
+    const elbow = [...l, ...leg(order.slice(-length), l[0], false)];
+    yield offer("L", elbow);
+    if (variants) yield offer("L", mirror(elbow));
+  }
   if (order.length < 4) return;
   const u = row(order.slice(0, -2 * legLength), false);
   if (u.length >= 2) {
@@ -447,11 +458,22 @@ function* joinShapes(order: Table[], vertical: boolean, variants: boolean) {
   ]);
   for (const spineLength of lengths) {
     if (spineLength < 3) continue;
-    for (const shortMiddle of order.length - spineLength >= 6 ? [false, true] : [false]) {
-      const e = threeBranches(order, spineLength, shortMiddle);
-      if (!e) continue;
-      yield offer("E", e);
-      yield offer("E", mirror(e));
+    const armTotal = order.length - spineLength;
+    for (const middle of new Set([Math.max(1, Math.floor(armTotal / 3)),
+      ...(armTotal >= 6 ? [Math.max(1, Math.floor(armTotal / 5))] : []),
+      ...(focus === "E" ? [Math.ceil(armTotal / 3)] : []),
+    ])) {
+      const first = Math.ceil((armTotal - middle) / 2);
+      const last = armTotal - middle - first;
+      const armLengths = [first, middle, last];
+      for (const [spread, offset] of focus === "E"
+        ? [[0, 0], [-1 / 3, 0], [0.5, 0], [0.75, 0], [0, -0.2], [0, 0.2]]
+        : [[0, 0]]) {
+        const e = threeBranches(order, spineLength, armLengths, spread, offset);
+        if (!e) continue;
+        yield offer("E", e);
+        yield offer("E", mirror(e));
+      }
     }
   }
 }
@@ -574,6 +596,7 @@ export function planBanquetVariants(
   deadline: number,
   accept: (variant: BanquetVariant) => boolean,
   completedFamilies: string[] = [],
+  report?: JoinSearchReport,
 ): BanquetVariant[] {
   const room = roomOf(state), obstacles = forbiddenAreas(room);
   const { clearance, guestPassage = 0, serviceAisle = 0 } = state.settings;
@@ -583,19 +606,30 @@ export function planBanquetVariants(
   if (original.length < 4 || original.reduce((n, table) => n + joinedSeatUpperBound(table), 0) < booking.guests)
     return [];
   const results: BanquetVariant[] = [];
-  const families = ["Due tavolate parallele", "E", "U", "Linea", "L", "Blocco"];
+  const families = [...BANQUET_SHAPES, "U", "Linea", "Blocco"]
+    .filter((family) => !completedFamilies.includes(family));
+  const parallel = BANQUET_SHAPES[2];
   const seatDepth = Math.max(clearance, ...original.flatMap((t) => seatingSlots(t).map((seat) =>
     Math.max(t.x - seat.x, t.y - seat.y, seat.x + seat.w - t.x - t.w, seat.y + seat.h - t.y - t.h),
   )));
   const margin = Math.max(guestPassage, serviceAisle) + seatDepth;
   const partition = room.elements.filter((item) => item.kind === "column")
     .sort((a, b) => a.y - b.y)[0];
-  function* placements(family: string): Generator<{ tables: Table[]; ids: string[][]; preferAfter?: number }> {
-    for (let size = 4; size <= original.length; size++) {
+  function* placements(
+    family: string,
+    familyDeadline: number,
+    countSeats: (capacity: number) => void,
+  ): Generator<{ tables: Table[]; ids: string[][]; preferAfter?: number }> {
+    const sizes = Array.from({ length: original.length - 3 }, (_, index) => index + 4);
+    if (family === "E" && booking.tables.length >= 6) {
+      sizes.sort((a, b) => Math.abs(a - booking.tables.length) - Math.abs(b - booking.tables.length));
+    }
+    const orientations = family === "E" && room.h > room.w ? [true, false] : [false, true];
+    for (const size of sizes) {
       const order = original.slice(0, size);
       if (order.reduce((n, table) => n + joinedSeatUpperBound(table), 0) < booking.guests) continue;
-      for (const vertical of [false, true]) {
-        const shapes = family === families[0] ? (function* () {
+      for (const vertical of orientations) {
+        const shapes = family === parallel ? (function* () {
           const first = row(order.slice(0, Math.ceil(size / 2)), vertical), second = row(order.slice(Math.ceil(size / 2)), vertical);
           const box = bounds(first);
           for (const space of [2 * seatDepth + serviceAisle, 2 * seatDepth + serviceAisle + 25]) {
@@ -606,20 +640,31 @@ export function planBanquetVariants(
             };
           }
         })() : (function* () {
-          for (const shape of joinShapes(order, vertical, true))
+          for (const shape of joinShapes(order, vertical, true, family))
             if (shape.label === family) yield { tables: shape.tables, ids: [order.map((t) => t.id)] };
         })();
         for (const shape of shapes) {
+          if (Date.now() >= familyDeadline) return;
+          const box = bounds(shape.tables);
+          if (box.w > room.w || box.h > room.h) continue;
           const templates = shape.ids.map((tableIds, i): Assembly => ({ id: String(i), tableIds, capacity: 0, label: "" }));
           const capacity = templates.reduce((sum, group) => sum + chooseAssemblySeating(
             shape.tables, templates, group.id, booking.guests, undefined, clearance,
           ).capacity, 0);
+          countSeats(capacity);
           if (capacity < booking.guests) continue;
-          const box = bounds(shape.tables);
-          const xs = anchors(room.w - box.w, [margin, 5, 0, ...obstacles.map((o) => o.x - box.w)]);
-          const ys = anchors(room.h - box.h, [margin, ...obstacles.map((o) => o.y - box.h)]);
+          const xs = anchors(room.w - box.w, [
+            0, margin, room.w - box.w - margin,
+            ...shape.tables.map((t) => original.find((old) => old.id === t.id)!.x - t.x),
+            ...obstacles.flatMap((o) => [o.x - box.w, o.x - box.w - seatDepth, o.x + o.w + seatDepth]),
+          ]);
+          const ys = anchors(room.h - box.h, [
+            0, margin, room.h - box.h - margin,
+            ...shape.tables.map((t) => original.find((old) => old.id === t.id)!.y - t.y),
+            ...obstacles.flatMap((o) => [o.y - box.h, o.y - box.h - seatDepth, o.y + o.h + seatDepth]),
+          ]);
           const attempts = xs.flatMap((x) => ys.map((y) => ({ x, y })));
-          const high = family === families[0] && partition;
+          const high = family === parallel && partition;
           attempts.sort((a, b) => high
             ? Number(b.y + box.h <= partition.y) - Number(a.y + box.h <= partition.y) ||
               Math.abs(a.y - margin) - Math.abs(b.y - margin) || Math.abs(a.x - 25) - Math.abs(b.x - 25)
@@ -627,6 +672,7 @@ export function planBanquetVariants(
               Math.abs(b.x - order[0].x) - Math.abs(b.y - order[0].y));
           let offered = 0;
           for (const { x, y } of attempts) {
+            if (Date.now() >= familyDeadline) return;
             const tables = shape.tables.map((t) => ({ ...t, x: t.x + x, y: t.y + y }));
             if (tables.some((t) => !legalBox(t, t.seatProfile ? 0 : clearance, room, obstacles))) continue;
             yield { tables, ids: shape.ids, ...(high && y + box.h <= partition.y ? { preferAfter: partition.y + partition.h } : {}) };
@@ -639,9 +685,15 @@ export function planBanquetVariants(
   }
   for (const [index, family] of families.entries()) {
     if (Date.now() >= deadline) break;
-    if (completedFamilies.includes(family)) continue;
-    const familyDeadline = Math.min(deadline, Date.now() + (index < 2 ? 850 : 400));
-    for (const placement of placements(family)) {
+    const now = Date.now();
+    const priority = families.slice(index).filter((shape) => BANQUET_SHAPES.some((name) => name === shape)).length;
+    const familyDeadline = now + (priority
+      ? Math.floor((deadline - now) / priority)
+      : Math.min(deadline - now, 200));
+    let bestCapacity = 0;
+    let closestCirculation: CirculationAssessment | undefined;
+    const countSeats = (capacity: number) => { bestCapacity = Math.max(bestCapacity, capacity); };
+    for (const placement of placements(family, familyDeadline, countSeats)) {
       if (Date.now() >= familyDeadline) break;
       const selected = new Set(placement.ids.flat());
       const external = state.assemblies.filter((group) => !group.tableIds.some((id) => selected.has(id)));
@@ -657,11 +709,18 @@ export function planBanquetVariants(
       ));
       if (groups.reduce((sum, group) => sum + group.capacity, 0) < booking.guests ||
           validLayout(placement.tables, groups, clearance, room)) continue;
-      if (guestPassage && serviceAisle && assessCirculation(
-        room, placement.tables, configureSeating(placement.tables, groups, room, clearance), guestPassage, serviceAisle,
-      ).error) continue;
+      if (guestPassage && serviceAisle) {
+        const circulation = assessCirculation(
+          room, placement.tables, configureSeating(placement.tables, groups, room, clearance), guestPassage, serviceAisle,
+        );
+        if (circulation.error) {
+          if (!closestCirculation || circulation.margin > closestCirculation.margin)
+            closestCirculation = circulation;
+          continue;
+        }
+      }
       const result = packBanquet(state, placement.tables, [...external, ...groups], movable, placement.preferAfter,
-        Math.min(familyDeadline, Date.now() + 420), (tables) => {
+        Math.min(familyDeadline, Date.now() + 140), (tables) => {
           const candidate = verifyBanquetVariant(state, booking, tables, groups, family);
           return candidate && accept(candidate) ? candidate : undefined;
         });
@@ -669,6 +728,12 @@ export function planBanquetVariants(
         results.push(result);
         break;
       }
+    }
+    if (report && BANQUET_SHAPES.some((name) => family === name) && !results.some(({ shape }) => shape === family)) {
+      const reason = closestCirculation?.error ?? (bestCapacity > 0 && bestCapacity < booking.guests
+        ? `Le composizioni esplorate raggiungono ${bestCapacity} posti su ${booking.guests} prima del posizionamento.`
+        : undefined);
+      if (reason) (report.shapeDiagnostics ??= {})[family] = reason;
     }
   }
   return results;

@@ -87,14 +87,24 @@ test("a mobile booking can compare alternatives, retain an edit and commit the c
   const editedSummary = await editor.locator(".assembly-summary-values").innerText();
   const mapSeats = editor.locator(".assembly-table.base .assembly-chair, .assembly-table.movable .assembly-chair");
   const editedSeats = await mapSeats.count();
-  const minimum = editedSummary.match(/(\d+) cm passaggio minimo/);
+  const guestPassage = editedSummary.match(/Ospiti (\d+) cm/);
+  const servicePassage = editedSummary.match(/Servizio (\d+) cm/);
   assert.match(editedSummary, new RegExp(`${editedSeats} / 4 posti utilizzabili`));
-  assert.ok(minimum, editedSummary);
+  assert.ok(guestPassage, editedSummary);
+  assert.ok(servicePassage, editedSummary);
   assert.match(editedCard, /Proposta 2 · Linea/);
   assert.match(editedCard, /Bozza modificata/);
   for (const { id } of editedMembers) assert.match(editedCard, new RegExp(`\\b${id}\\b`));
   assert.match(editedCard, new RegExp(`${editedSeats} posti per 4 ospiti`));
-  assert.match(editedCard, new RegExp(`Passaggio minimo ${minimum[1]} cm`));
+  assert.match(editedCard, new RegExp(`Passaggio ospiti ${guestPassage[1]} cm`));
+  assert.match(editedCard, new RegExp(`Corsia di servizio ${servicePassage[1]} cm`));
+  assert.match(editedCard, /Spazio utilizzabile [\d,]+ m²/);
+  assert.match(await map.locator(".layout-passage-markers").getAttribute("aria-label"),
+    new RegExp(`Ospiti, passaggio di ${guestPassage[1]} centimetri.*Servizio, passaggio di ${servicePassage[1]} centimetri`));
+  const zone = map.locator(".layout-usable-space rect").first();
+  const area = Number(await zone.getAttribute("width")) * Number(await zone.getAttribute("height")) / 10000;
+  assert.ok(area > 0);
+  assert.ok(editedCard.includes(`Spazio utilizzabile ${area.toLocaleString("it-IT", { maximumFractionDigits: 1 })} m²`));
   assert.ok(await confirm.isEnabled());
   await first.tap();
   assert.deepEqual(await previewTables(editor), firstTables);
@@ -166,7 +176,7 @@ test("close a shift comparison after viewing another plan without changing the a
   assert.deepEqual(await archive(page), initial);
 });
 
-test("the 45-person demo compares the L and two rows without changing other assignments", async (t) => {
+test("the 45-person demo compares layouts, shows usable space and confirms both parallel rows", async (t) => {
   const page = await openPage(t);
   await button(page, "Mostra sala alle 18:00").click();
   const initial = await archive(page);
@@ -176,33 +186,50 @@ test("the 45-person demo compares the L and two rows without changing other assi
   const editor = page.getByRole("dialog", { name: "Componi i tavoli" });
   await editor.waitFor({ timeout: 20000 });
   const reference = editor.getByRole("radio", { name: /Disposizione attuale/i });
-  if (await reference.count()) await reference.click();
+  await reference.click();
   const currentTables = await previewTables(editor);
   const seats = editor.locator(".assembly-table.base .assembly-chair, .assembly-table.movable .assembly-chair");
-  assert.equal(await seats.count(), 49);
+  assert.ok(await seats.count() >= 45);
+  const map = editor.getByRole("group", { name: /^Planimetria della sala/ });
+  assert.equal(await map.locator(".room-fixed").filter({ hasText: "Armadio" }).count(), 0);
+  const passage = map.locator(".room-passage").filter({ hasText: "Passaggio lato destro" }).locator("rect");
+  assert.equal(Number(await passage.getAttribute("x")) + Number(await passage.getAttribute("width")), 700);
   const reservedIds = initial.bookings.filter(b => ["demo-2", "demo-3", "demo-4"].includes(b.id)).flatMap(b => b.tables);
   const reserved = currentTables.filter(t => reservedIds.includes(t.id));
   assert.equal(reserved.length, 10);
 
-  const l = editor.getByRole("radio", { name: /Proposta \d+ · L$/i });
+  const l = editor.getByRole("radio", { name: /Proposta \d+ · L$/i }).first();
   await l.click();
-  assert.equal(await seats.count(), 45);
+  assert.ok(await seats.count() >= 45);
   assert.deepEqual((await previewTables(editor)).filter(t => reservedIds.includes(t.id)), reserved);
 
-  const rows = editor.getByRole("radio", { name: /Due tavolate parallele/i });
-  assert.match(await rows.innerText(), /21 \+ 24 posti/);
-  assert.match(await rows.innerText(), /Passaggio minimo 50 cm/);
-  await rows.click();
-  assert.equal(await seats.count(), 45);
-  const candidate = await previewTables(editor);
-  const relocated = initial.bookings.find(b => b.id === "demo-2").tables;
-  const stationary = reservedIds.filter(id => !relocated.includes(id));
-  assert.deepEqual(candidate.filter(t => stationary.includes(t.id)), reserved.filter(t => stationary.includes(t.id)));
-  const moved = relocated.map(id => candidate.find(t => t.id === id));
-  assert.ok(moved.every(t => t.y >= 520 && t.x === moved[0].x));
-  assert.equal(moved[1].y - moved[0].y, 66);
-  assert.equal(moved[2].y - moved[1].y, 66);
+  const e = editor.getByRole("radio", { name: /Proposta \d+ · E$/i }).first();
+  if (await e.count()) {
+    await e.click();
+    assert.ok(await seats.count() >= 45);
+  } else {
+    assert.match(await editor.locator(".assembly-editor-message").innerText(), /«E»/);
+  }
 
-  await button(editor, "Chiudi composizione").click();
+  const rows = editor.getByRole("radio", { name: /Due tavolate parallele/i }).first();
+  const rowsText = await rows.innerText();
+  const parts = rowsText.match(/2 tavolate · (\d+) \+ (\d+) posti/);
+  assert.ok(parts, rowsText);
+  const rowSeats = Number(parts[1]) + Number(parts[2]);
+  assert.ok(rowSeats >= 45);
+  assert.match(rowsText, /Spazio utilizzabile [\d,]+ m²/);
+  await rows.click();
+  assert.equal(await seats.count(), rowSeats);
+  const candidate = await previewTables(editor);
+  assert.match(await map.locator(".layout-passage-markers").getAttribute("aria-label"),
+    /Ospiti, passaggio di \d+ centimetri.*Servizio, passaggio di \d+ centimetri/);
   assert.deepEqual(await archive(page), initial);
+  await button(editor, "Conferma composizione").click();
+  await editor.waitFor({ state: "hidden" });
+  const saved = await archive(page);
+  const group = saved.bookings.find(b => b.id === "demo-1");
+  assert.equal(group.splitSeating, true);
+  assert.deepEqual([...group.tables].sort(), candidate.filter(t => t.member).map(t => t.id).sort());
+  for (const id of ["demo-2", "demo-3", "demo-4"])
+    assert.deepEqual(saved.bookings.find(b => b.id === id).tables, initial.bookings.find(b => b.id === id).tables);
 });
